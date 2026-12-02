@@ -1,6 +1,12 @@
 <div align="center">
   <img src="docs/icon.png" alt="App 圖標" width="100" />
-  <h1>RikkaHub</h1>
+  <h1>RikkaHub+</h1>
+
+> **RikkaHub+** 是 [flykhan](https://github.com/flykhan) 基於 [RikkaHub](https://github.com/rikkahub/rikkahub) 的自用分支。
+> 獨立套件名 `com.flykhan.rikkahub`，可與官方版共存。
+> 新增：工作區全域環境變數（輸出遮蔽）、工作區封存匯出/匯入（開發中）、內建瀏覽器（規劃中）。
+> 下載與自動更新：[Releases](https://github.com/flykhan/rikkahub/releases)，支援 Obtainium。
+
 
 一個原生Android LLM 聊天客戶端，支持切換不同的供應商進行聊天 🤖💬
 
