@@ -184,6 +184,9 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         json(WORKSPACE_ENV_VARS, Settings::workspaceEnvVars) { copy(workspaceEnvVars = it) },
         plain(WORKSPACE_ENV_PRIVACY_MODE, Settings::workspaceEnvPrivacyMode) { copy(workspaceEnvPrivacyMode = it) },
         plain(BACKUP_PASSWORD, Settings::backupPassword) { copy(backupPassword = it) },
+
+        // 子代理
+        json(SUBAGENT, Settings::subagent) { copy(subagent = it) },
     )
 }
 

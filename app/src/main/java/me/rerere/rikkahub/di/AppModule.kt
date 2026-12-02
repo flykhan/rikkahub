@@ -108,11 +108,16 @@ val appModule = module {
             workspaceRepository = get(),
             backgroundShellManager = get(),
             browserSessionManager = get(),
+            subagentRunner = get(),
         )
     }
 
     single {
         BrowserSessionManager(get())
+    }
+
+    single {
+        me.rerere.rikkahub.data.ai.SubagentRunner(get(), get())
     }
 
     single {

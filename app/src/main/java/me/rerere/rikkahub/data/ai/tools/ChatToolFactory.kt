@@ -9,6 +9,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
+import me.rerere.rikkahub.data.ai.SubagentRunner
 import me.rerere.rikkahub.data.browser.BrowserSessionManager
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.files.FileFolders
@@ -48,6 +49,7 @@ class ChatToolFactory(
     private val workspaceRepository: WorkspaceRepository,
     private val backgroundShellManager: BackgroundShellManager,
     private val browserSessionManager: BrowserSessionManager,
+    private val subagentRunner: SubagentRunner,
 ) {
     suspend fun createTools(
         settings: Settings,
@@ -102,11 +104,22 @@ class ChatToolFactory(
                 )
             }
         }
+        // 子代理：默认关闭，开启后主对话多一个 spawn_agent 工具
+        val toolsWithSubagent = if (settings.subagent.enabled) {
+            tools + SubagentTools.create(
+                runner = subagentRunner,
+                parentTools = tools,
+                defaultKind = settings.subagent.defaultKind,
+            )
+        } else {
+            tools
+        }
+
         // 过长的输出存成文件让模型用 shell 按需读取；没有 shell 时模型读不到文件，只能原样返回。
         // 文件放在本机, 只有本地 Rootfs 挂载了 /tool_outputs, 远程工作区同样读不到
         val canReadToolOutputs = workspaceTools.isNotEmpty() &&
             assistant.workspaceId?.let { workspaceRepository.getById(it.toString()) }?.capabilities()?.rootfs == true
-        return if (canReadToolOutputs) tools.map(::withOutputTruncation) else tools
+        return if (canReadToolOutputs) toolsWithSubagent.map(::withOutputTruncation) else toolsWithSubagent
     }
 
     private fun withOutputTruncation(tool: Tool): Tool {

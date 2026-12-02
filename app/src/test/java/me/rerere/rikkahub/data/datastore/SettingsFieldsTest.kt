@@ -13,6 +13,7 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
 import me.rerere.rikkahub.data.model.QuickMessage
+import me.rerere.rikkahub.data.model.SubagentSettings
 import me.rerere.rikkahub.data.model.Tag
 import me.rerere.rikkahub.data.model.WorkspaceEnvVar
 import me.rerere.rikkahub.data.sync.s3.S3Config
@@ -172,6 +173,7 @@ private val SAMPLE = Settings(
     workspaceEnvVars = listOf(WorkspaceEnvVar(name = "TOKEN", value = "secret-value")),
     workspaceEnvPrivacyMode = false,
     backupPassword = "pw",
+    subagent = SubagentSettings(enabled = true),
 )
 
 private val STORED_KEYS = setOf(
@@ -230,4 +232,5 @@ private val STORED_KEYS = setOf(
     "workspace_env_vars",
     "workspace_env_privacy_mode",
     "backup_password",
+    "subagent",
 )
