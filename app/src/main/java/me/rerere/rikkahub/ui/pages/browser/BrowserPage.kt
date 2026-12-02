@@ -128,7 +128,10 @@ fun BrowserPage() {
         downloads = withContext(Dispatchers.IO) {
             runCatching {
                 val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                dm.query(DownloadManager.Query().setSortBy(DownloadManager.ORDER_BY_DATE + " DESC"))?.use { cursor ->
+                val query = DownloadManager.Query().setSortOrder(
+                    DownloadManager.ORDER_BY_LAST_MODIFIED_TIMESTAMP + " " + DownloadManager.ORDER_DESCENDING
+                )
+                dm.query(query)?.use { cursor ->
                     buildList {
                         while (cursor.moveToNext()) {
                             val title = cursor.getString(
