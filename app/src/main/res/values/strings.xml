@@ -201,6 +201,7 @@
   <string name="backup_page_restore_failed">Restore failed: %s</string>
   <string name="backup_page_restore_now">Restore</string>
   <string name="backup_page_restore_success">Restore successful</string>
+  <string name="backup_page_env_skipped">%1$d environment variables were skipped: the backup password does not match. Other data was restored normally.</string>
   <string name="backup_page_restoring">Restoring...</string>
   <string name="backup_page_s3_access_key_id">Access Key ID</string>
   <string name="backup_page_s3_backup">S3 Backup</string>

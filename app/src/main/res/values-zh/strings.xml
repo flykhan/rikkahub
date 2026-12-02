@@ -201,6 +201,7 @@
   <string name="backup_page_restore_failed">恢复失败: %s</string>
   <string name="backup_page_restore_now">恢复</string>
   <string name="backup_page_restore_success">恢复成功</string>
+  <string name="backup_page_env_skipped">有 %1$d 个环境变量因备份密码不匹配被跳过，其它数据已正常恢复</string>
   <string name="backup_page_restoring">恢复中...</string>
   <string name="backup_page_s3_access_key_id">访问密钥 ID</string>
   <string name="backup_page_s3_backup">S3备份</string>

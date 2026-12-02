@@ -171,16 +171,19 @@ class BackupManager(
                         require(!settings.init) { "Backup contains uninitialized settings" }
                         // 用本机当前的备份密码解开环境变量；解不开的丢掉，其它设置照常恢复
                         val devicePassword = settingsStore.settingsFlow.value.backupPassword
+                        var skippedEnvVars = 0
                         val decodedEnvVars = settings.workspaceEnvVars.mapNotNull { variable ->
                             if (!BackupCipher.isEncrypted(variable.value)) {
                                 variable
                             } else if (devicePassword.isNotEmpty()) {
-                                BackupCipher.decrypt(variable.value, devicePassword)
-                                    ?.let { variable.copy(value = it) }
+                                val decrypted = BackupCipher.decrypt(variable.value, devicePassword)
+                                if (decrypted == null) skippedEnvVars++ else variable.copy(value = decrypted)
                             } else {
+                                skippedEnvVars++
                                 null
                             }
                         }
+                        lastSkippedEnvVars = skippedEnvVars
                         val restoredSettings = settings.copy(
                             backupPassword = devicePassword.takeIf { it.isNotEmpty() } ?: settings.backupPassword,
                             workspaceEnvVars = decodedEnvVars,
@@ -237,6 +240,11 @@ class BackupManager(
 
     companion object {
         private const val TAG = "BackupManager"
+
+        /** 上一次恢复时因为密码不匹配被丢弃的环境变量数量，供 UI 提示 */
+        @Volatile
+        var lastSkippedEnvVars: Int = 0
+            private set
 
         private val ATTACHMENT_FOLDERS =
             listOf(FileFolders.UPLOAD, FileFolders.SKILLS, FileFolders.FONTS, FileFolders.MEDIA_CREATION)

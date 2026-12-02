@@ -169,6 +169,13 @@ fun ImportExportTab(
                             context.getString(R.string.backup_page_restore_success),
                             type = ToastType.Success
                         )
+                        val skippedEnv = me.rerere.rikkahub.data.sync.BackupManager.lastSkippedEnvVars
+                        if (skippedEnv > 0) {
+                            toaster.show(
+                                context.getString(R.string.backup_page_env_skipped, skippedEnv),
+                                type = ToastType.Warning
+                            )
+                        }
                         onShowRestartDialog()
                     }
                 }.onFailure { e ->
