@@ -50,6 +50,7 @@ fun ImportExportTab(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val selectedBackupItems by vm.localBackupItems.collectAsStateWithLifecycle()
+    val backupSettings by vm.settings.collectAsStateWithLifecycle()
     var isExporting by remember { mutableStateOf(false) }
     var isRestoring by remember { mutableStateOf(false) }
     var showImportConfirmDialog by remember { mutableStateOf(false) }
@@ -202,6 +203,18 @@ fun ImportExportTab(
                     WebDavConfig.BackupItem.FILES -> stringResource(R.string.backup_page_files)
                     WebDavConfig.BackupItem.ENV -> stringResource(R.string.backup_page_env_vars)
                 }
+            }
+            formItem(
+                headlineContent = { Text(stringResource(R.string.backup_page_password)) },
+                supportingContent = { Text(stringResource(R.string.backup_page_password_desc)) },
+            ) {
+                OutlinedTextField(
+                    value = backupSettings.backupPassword,
+                    onValueChange = vm::updateBackupPassword,
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             item(
                 onClick = if (!isExporting) {

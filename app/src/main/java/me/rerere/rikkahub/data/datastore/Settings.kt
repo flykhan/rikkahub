@@ -91,6 +91,8 @@ data class Settings(
     val workspaceEnvVars: List<WorkspaceEnvVar> = emptyList(),
     /** 隐私模式：工具输出回给模型前，把命中的变量值替换成 [REDACTED] */
     val workspaceEnvPrivacyMode: Boolean = true,
+    /** 备份密码：非空时导出会把环境变量值加密；密码本身不写进备份 */
+    val backupPassword: String = "",
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储

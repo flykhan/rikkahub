@@ -170,6 +170,8 @@
   <string name="backup_page_exporting">正在导出...</string>
   <string name="backup_page_files">文件</string>
   <string name="backup_page_env_vars">环境变量</string>
+  <string name="backup_page_password">备份密码</string>
+  <string name="backup_page_password_desc">设置后导出会加密环境变量；密码不会写进备份，换设备导入前要先在新设备设同一个密码</string>
   <string name="backup_page_import_chatbox_desc">导入 ChatBox 提供商配置和完整聊天记录</string>
   <string name="backup_page_import_cherry_studio_desc">导入Cherry Studio提供商配置</string>
   <string name="backup_page_import_desc">导入本地备份文件</string>

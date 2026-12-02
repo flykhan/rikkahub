@@ -171,6 +171,7 @@ private val SAMPLE = Settings(
     sponsorAlertDismissedAt = 7,
     workspaceEnvVars = listOf(WorkspaceEnvVar(name = "TOKEN", value = "secret-value")),
     workspaceEnvPrivacyMode = false,
+    backupPassword = "pw",
 )
 
 private val STORED_KEYS = setOf(
@@ -228,4 +229,5 @@ private val STORED_KEYS = setOf(
     "sponsor_alert_dismissed_at",
     "workspace_env_vars",
     "workspace_env_privacy_mode",
+    "backup_password",
 )

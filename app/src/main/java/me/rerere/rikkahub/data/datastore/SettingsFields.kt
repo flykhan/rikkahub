@@ -183,6 +183,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         // 工作区环境变量
         json(WORKSPACE_ENV_VARS, Settings::workspaceEnvVars) { copy(workspaceEnvVars = it) },
         plain(WORKSPACE_ENV_PRIVACY_MODE, Settings::workspaceEnvPrivacyMode) { copy(workspaceEnvPrivacyMode = it) },
+        plain(BACKUP_PASSWORD, Settings::backupPassword) { copy(backupPassword = it) },
     )
 }
 

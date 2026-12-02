@@ -170,6 +170,8 @@
   <string name="backup_page_exporting">Exporting...</string>
   <string name="backup_page_files">Files</string>
   <string name="backup_page_env_vars">Environment variables</string>
+  <string name="backup_page_password">Backup password</string>
+  <string name="backup_page_password_desc">When set, environment variable values are encrypted on export. The password is not stored in the backup; set the same one on the new device before importing.</string>
   <string name="backup_page_import_chatbox_desc">Import ChatBox provider configurations and full chat history</string>
   <string name="backup_page_import_cherry_studio_desc">Import Cherry Studio provider configurations</string>
   <string name="backup_page_import_desc">Import local backup file</string>

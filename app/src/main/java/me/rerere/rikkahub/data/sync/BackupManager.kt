@@ -58,7 +58,20 @@ class BackupManager(
                 val exportSettings = if (includeEnv) settings else settings.copy(
                     workspaceEnvVars = emptyList(),
                 )
-                val settingsJson = json.encodeSettings(exportSettings, settingsStore.launchCountFlow.first())
+                // 设了备份密码就加密环境变量值；密码本身绝不写进备份，否则等于没加密
+                val password = exportSettings.backupPassword
+                val securedSettings = exportSettings.copy(
+                    backupPassword = "",
+                    workspaceEnvVars = if (password.isNotEmpty()) {
+                        exportSettings.workspaceEnvVars.map { variable ->
+                            if (variable.value.isEmpty()) variable
+                            else variable.copy(value = BackupCipher.encrypt(variable.value, password))
+                        }
+                    } else {
+                        exportSettings.workspaceEnvVars
+                    },
+                )
+                val settingsJson = json.encodeSettings(securedSettings, settingsStore.launchCountFlow.first())
                 zip.write(settingsJson.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
                 if (includeDatabase) {
@@ -156,10 +169,26 @@ class BackupManager(
                         val migrated = SettingsJsonMigrator.migrate(settingsFile.readText())
                         val settings = json.decodeFromString<Settings>(migrated)
                         require(!settings.init) { "Backup contains uninitialized settings" }
+                        // 用本机当前的备份密码解开环境变量；解不开的丢掉，其它设置照常恢复
+                        val devicePassword = settingsStore.settingsFlow.value.backupPassword
+                        val decodedEnvVars = settings.workspaceEnvVars.mapNotNull { variable ->
+                            if (!BackupCipher.isEncrypted(variable.value)) {
+                                variable
+                            } else if (devicePassword.isNotEmpty()) {
+                                BackupCipher.decrypt(variable.value, devicePassword)
+                                    ?.let { variable.copy(value = it) }
+                            } else {
+                                null
+                            }
+                        }
+                        val restoredSettings = settings.copy(
+                            backupPassword = devicePassword.takeIf { it.isNotEmpty() } ?: settings.backupPassword,
+                            workspaceEnvVars = decodedEnvVars,
+                        )
                         // Persist the migrated value once, including generated IDs, for restart/retry consistency.
                         PendingRestore.writeDurably(
                             settingsFile,
-                            json.encodeSettings(settings, json.launchCountOf(migrated))
+                            json.encodeSettings(restoredSettings, json.launchCountOf(migrated))
                         )
                     }
                     currentCoroutineContext().ensureActive()

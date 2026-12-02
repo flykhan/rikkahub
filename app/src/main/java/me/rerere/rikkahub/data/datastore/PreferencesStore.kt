@@ -190,6 +190,7 @@ class SettingsStore internal constructor(
         // 工作区全局环境变量
         val WORKSPACE_ENV_VARS = stringPreferencesKey("workspace_env_vars")
         val WORKSPACE_ENV_PRIVACY_MODE = booleanPreferencesKey("workspace_env_privacy_mode")
+        val BACKUP_PASSWORD = stringPreferencesKey("backup_password")
 
         // Uses the same DataStore singleton without starting settings flows or requiring Koin.
         internal suspend fun restoreBeforeInitialization(context: Context, settings: Settings, launchCount: Int) {

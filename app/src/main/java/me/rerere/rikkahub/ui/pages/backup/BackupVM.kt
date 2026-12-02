@@ -38,6 +38,12 @@ class BackupVM(
     private val filesManager: FilesManager,
     private val deepSeekMigrator: DeepSeekMigrator,
 ) : ViewModel() {
+    fun updateBackupPassword(value: String) {
+        viewModelScope.launch {
+            settingsStore.update { it.copy(backupPassword = value) }
+        }
+    }
+
     val settings = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
