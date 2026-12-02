@@ -28,6 +28,7 @@ object WorkspaceArchive {
     /** 归档临时目录，落在文件区里，导出后由 App 侧拿走再清理 */
     const val DIR_NAME = ".rikkahub-archive"
     const val FILE_NAME = "backup.tar.gz"
+    const val IMPORT_FILE = "import.tar.gz"
 
     /**
      * 导出命令。归档里的路径就是 `etc/...`、`root/...`、`workspace/...`，
@@ -66,6 +67,17 @@ object WorkspaceArchive {
             append("tar czf /workspace/$DIR_NAME/$FILE_NAME $excludeArgs -C / $sources")
         }
     }
+
+    /**
+     * 导入命令：先用 tar tzf 过一遍保证压缩包完整，再解到根目录。
+     * 归档里是 `etc/...`、`root/...`、`workspace/...`，`-C /` 一次还原。
+     */
+    fun importCommand(): String = buildString {
+        append("set -e && ")
+        append("tar tzf /workspace/$DIR_NAME/$IMPORT_FILE > /dev/null && ")
+        append("tar xzf /workspace/$DIR_NAME/$IMPORT_FILE -C / && ")
+        append("rm -f /workspace/$DIR_NAME/$IMPORT_FILE")
+    }
 }
 
 /** 导出工作区归档；只有本地工作区支持，SSH 工作区由调用方拦截 */
@@ -90,6 +102,28 @@ fun WorkspaceManager.exportArchive(
         stdout = result.stdout,
         stderr = result.stderr,
         archive = archive,
+    )
+}
+
+/** 导入归档；文件由调用方先写到 files/.rikkahub-archive/import.tar.gz */
+fun WorkspaceManager.importArchive(
+    root: String,
+    shellCompatibilityMode: Boolean = false,
+    extraMounts: List<WorkspaceBindMount> = emptyList(),
+    timeoutMillis: Long = EXPORT_TIMEOUT_MS,
+): WorkspaceArchiveResult {
+    val result = executeCommand(
+        root = root,
+        command = WorkspaceArchive.importCommand(),
+        timeoutMillis = timeoutMillis,
+        shellCompatibilityMode = shellCompatibilityMode,
+        extraMounts = extraMounts,
+    )
+    return WorkspaceArchiveResult(
+        exitCode = result.exitCode,
+        stdout = result.stdout,
+        stderr = result.stderr,
+        archive = null,
     )
 }
 

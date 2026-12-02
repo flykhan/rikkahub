@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.extensions.workspace
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -127,7 +128,9 @@ import me.rerere.rikkahub.ui.components.ui.PagerTabs
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.ui.toast.ToastType
 import me.rerere.rikkahub.utils.fileSizeToString
 import me.rerere.rikkahub.utils.writeClipboardText
 import me.rerere.ui.components.RikkaConfirmDialog
@@ -135,10 +138,14 @@ import me.rerere.workspace.RootfsInstallProgress
 import me.rerere.workspace.RootfsInstallStage
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceShellStatus
+import me.rerere.workspace.WorkspaceArchiveMode
 import me.rerere.workspace.WorkspaceStorageArea
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private enum class WorkspaceDetailTab(
     override val icon: ImageVector,
@@ -189,6 +196,92 @@ fun WorkspaceDetailPage(id: String) {
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         vm.exportFilesToDirectory(uri, context.contentResolver)
+    }
+
+    // 工作区归档：导出/导入
+    val toaster = LocalToaster.current
+    var showArchiveMode by remember { mutableStateOf(false) }
+    var pendingArchiveFile by remember { mutableStateOf<File?>(null) }
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var showImportConfirm by remember { mutableStateOf(false) }
+
+    val archiveSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/gzip"),
+    ) { uri ->
+        val file = pendingArchiveFile.also { pendingArchiveFile = null }
+        if (uri != null && file != null) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("无法写入")
+            }.isSuccess
+            toaster.show(
+                if (ok) context.getString(R.string.workspace_archive_done)
+                else context.getString(R.string.workspace_archive_failed),
+                type = if (ok) ToastType.Success else ToastType.Error,
+            )
+            file.delete()
+        }
+    }
+
+    val archivePickLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingImportUri = uri
+            showImportConfirm = true
+        }
+    }
+
+    if (showArchiveMode) {
+        ArchiveModeDialog(
+            onDismiss = { showArchiveMode = false },
+            onPick = { mode ->
+                showArchiveMode = false
+                vm.exportArchive(mode) { file ->
+                    pendingArchiveFile = file
+                    val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                    val name = "RikkaHub-${state.workspace?.name ?: "workspace"}-$stamp.tar.gz"
+                    archiveSaveLauncher.launch(name)
+                }
+            },
+        )
+    }
+
+    if (showImportConfirm) {
+        AlertDialog(
+            onDismissRequest = { showImportConfirm = false; pendingImportUri = null },
+            title = { Text(stringResource(R.string.workspace_archive_import_confirm_title)) },
+            text = { Text(stringResource(R.string.workspace_archive_import_confirm_desc)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val uri = pendingImportUri
+                        showImportConfirm = false
+                        pendingImportUri = null
+                        if (uri != null) {
+                            val input = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+                            if (input != null) {
+                                vm.importArchive(input) { ok ->
+                                    toaster.show(
+                                        if (ok) context.getString(R.string.workspace_archive_done)
+                                        else context.getString(R.string.workspace_archive_failed),
+                                        type = if (ok) ToastType.Success else ToastType.Error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.workspace_archive_import))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportConfirm = false; pendingImportUri = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 
     val onFilesTab = pagerState.currentPage == WorkspaceDetailTab.FILES.ordinal
@@ -259,6 +352,9 @@ fun WorkspaceDetailPage(id: String) {
                         onShellCompatibilityModeChange = vm::setShellCompatibilityMode,
                         onStorageMountsChange = vm::setStorageMounts,
                         onEditSsh = { navController.navigate(Screen.WorkspaceSshEditor(id)) },
+                        archiveBusy = state.archiveBusy,
+                        onExportArchive = { showArchiveMode = true },
+                        onImportArchive = { archivePickLauncher.launch(arrayOf("application/gzip", "application/x-gzip", "application/octet-stream", "*/*")) },
                     )
 
                     WorkspaceDetailTab.FILES -> WorkspaceFilesPage(
@@ -419,6 +515,9 @@ private fun WorkspaceBasicPage(
     onShellCompatibilityModeChange: (Boolean) -> Unit,
     onStorageMountsChange: (List<WorkspaceStorageMount>) -> Unit,
     onEditSsh: () -> Unit,
+    archiveBusy: Boolean = false,
+    onExportArchive: () -> Unit = {},
+    onImportArchive: () -> Unit = {},
 ) {
     val shellStatus = workspace?.shellStatus
     // 加载完成前按本地工作区展示
@@ -436,6 +535,29 @@ private fun WorkspaceBasicPage(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        item {
+            CardGroup(
+                title = { Text(stringResource(R.string.workspace_archive_title)) },
+            ) {
+                item(
+                    onClick = { if (!archiveBusy) onExportArchive() },
+                    leadingContent = { CardGroupIcon(HugeIcons.File02) },
+                    headlineContent = { Text(stringResource(R.string.workspace_archive_export)) },
+                    supportingContent = {
+                        Text(
+                            if (archiveBusy) stringResource(R.string.workspace_archive_busy)
+                            else stringResource(R.string.workspace_archive_export_desc)
+                        )
+                    },
+                )
+                item(
+                    onClick = { if (!archiveBusy) onImportArchive() },
+                    leadingContent = { CardGroupIcon(HugeIcons.Folder01) },
+                    headlineContent = { Text(stringResource(R.string.workspace_archive_import)) },
+                    supportingContent = { Text(stringResource(R.string.workspace_archive_import_desc)) },
+                )
+            }
+        }
         item {
             CardGroup(
                 title = { Text(stringResource(R.string.workspace_detail_workspace_info)) },
@@ -1222,3 +1344,47 @@ internal fun String.toShellStatusLabel(): String = when (this) {
 
 private const val DEFAULT_ROOTFS_URL =
     "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-arm64.tar.gz"
+
+/** 选择归档档位：完整 / 仅文件区 / 隐私 */
+@Composable
+private fun ArchiveModeDialog(
+    onDismiss: () -> Unit,
+    onPick: (WorkspaceArchiveMode) -> Unit,
+) {
+    val options = listOf(
+        Triple(WorkspaceArchiveMode.FULL, R.string.workspace_archive_mode_full, R.string.workspace_archive_mode_full_desc),
+        Triple(WorkspaceArchiveMode.MINIMAL, R.string.workspace_archive_mode_minimal, R.string.workspace_archive_mode_minimal_desc),
+        Triple(WorkspaceArchiveMode.PRIVATE, R.string.workspace_archive_mode_private, R.string.workspace_archive_mode_private_desc),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.workspace_archive_export)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { (mode, titleRes, descRes) ->
+                    Card(
+                        onClick = { onPick(mode) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = stringResource(titleRes),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = stringResource(descRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+}

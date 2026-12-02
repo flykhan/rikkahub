@@ -28,6 +28,10 @@ import me.rerere.workspace.WorkspaceArchiveMode
 import me.rerere.workspace.WorkspaceArchiveResult
 import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.exportArchive
+import me.rerere.workspace.importArchive
+import me.rerere.workspace.WorkspaceArchive
+import java.io.File
+import java.io.InputStream
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceLayout
 import me.rerere.workspace.WorkspaceManager
@@ -396,6 +400,28 @@ class WorkspaceRepository(
             mode = mode,
             shellCompatibilityMode = workspace.shellCompatibilityMode,
             extraMounts = workspace.extraBindMounts(),
+        )
+    }
+
+    /**
+     * 导入工作区归档：调用方先把归档内容通过 [input] 传进来，落到文件区后交给 rootfs 里的 tar 解包。
+     * 只支持本地工作区。
+     */
+    suspend fun importArchive(
+        id: String,
+        input: InputStream,
+    ): WorkspaceArchiveResult = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh()) { "SSH workspace does not support archive import" }
+        val dir = File(manager.filesDir(workspace.root), WorkspaceArchive.DIR_NAME).apply { mkdirs() }
+        val target = File(dir, WorkspaceArchive.IMPORT_FILE)
+        input.use { source ->
+            target.outputStream().use { sink -> source.copyTo(sink) }
+        }
+        manager.importArchive(
+            root = workspace.root,
+            shellCompatibilityMode = workspace.shellCompatibilityMode,
+            extraBindMounts = workspace.extraBindMounts(),
         )
     }
 
