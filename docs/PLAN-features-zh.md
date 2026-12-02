@@ -244,7 +244,12 @@ tools/restore-tools.sh # 一键补装
 
 ## 5. 工程安排
 
-- **分支**：建议一个功能一个分支（`feat/env-vars`、`feat/workspace-archive`、`feat/browser`），都从 `master` 切，分别可回滚。现在开的 `feat/env-browser-backup` 当集成分支。
+- **分支策略（已确认）**：
+  - `master` 只跟上游，不直接提交；
+  - `feat/env-vars`、`feat/workspace-archive`、`feat/browser` 三个功能分支，都从 `master` 切；
+  - `feat/env-browser-backup` 降级为**集成分支**，用来合并三个功能、出集成 APK。
+- **可合并性**：每个功能只改自己的新文件 + 少量 hook（`ProotShellRunner`、`Settings.kt` 末尾加字段、`RouteActivity` 里加 Screen 和 entry、`strings.xml` 加行）。已知冲突点只有 `RouteActivity` 和 `strings.xml`，都是行级追加，git 能自动合；真冲突就手工保留两边。集成时用 `git merge --no-ff`，保持每个功能的边界清晰。
+- **再合并上游**：功能分支定期 `git rebase origin/master`，只在自己文件里改动，冲突面可控。
 - **跟上游**：每功能尽量新增文件，只在上游文件里做**最小 hook**（`ProotShellRunner` 2 处、`Settings` 1 处、`WorkspacePage` 1 处、`GenerationHandler` 1 处、`RouteActivity` 1 处），方便 rebase。
 - **构建**：仓库已有 `.github/workflows/daily-build.yml`、`release.yml`；新功能不开源到 Actions 之外，用自己的 workflow 出 APK 并签名（沿用现有 keystore）。
 - **测试**：
@@ -268,7 +273,24 @@ tools/restore-tools.sh # 一键补装
 
 ---
 
-## 7. 需要你拍板的点
+## 7. 已确认的决策（2026-12-02）
+
+| 编号 | 问题 | 决定 |
+|---|---|---|
+| 1 | 分支结构 | 三个功能分支 + 集成分支，见第 5 节 |
+| 2 | 环境变量范围 | 全局一套，所有工作区共用 |
+| 3 | 变量加密 | 先不加密，与 apiKey 同口径（明文进 settings.json） |
+| 4 | 浏览器范围 | 对齐 Kelivo：单工具多 action、snapshot/ref、会话级 tab、点击/填表都要 |
+| 5 | 顺序 | 环境变量 → 备份 → 浏览器；备份要完整，另提供「完整 / 最小 / 隐私化」档位选择 |
+| 6 | 是否提 PR | 先自用，后续再考虑，届时再教流程 |
+| 7 | snapshot/ref | 采用（决策 4 已覆盖） |
+
+### 仍待确认
+
+- 备份的「最小化 / 隐私化」具体指哪些目录，见第 4 节需要在实现时定档位定义。
+- 构建需要 `app/google-services.json`（Firebase 插件在配置阶段强制校验），自用构建要先解决这个文件。
+
+## 7.1 原始问题清单（留档）
 
 1. **分支结构**：三个功能分开三个分支（能单独回滚），还是全在一个分支（好一次性装）？
 2. **环境变量范围**：全局共用（Kelivo 做法，简单）还是每个工作区一套（更灵活，UI 和数据都复杂一档）？
