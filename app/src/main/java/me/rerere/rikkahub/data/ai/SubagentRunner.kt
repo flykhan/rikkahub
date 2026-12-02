@@ -17,6 +17,7 @@ import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.withTimeout
 import me.rerere.rikkahub.data.model.SubagentKind
 import me.rerere.rikkahub.data.model.SubagentOutcome

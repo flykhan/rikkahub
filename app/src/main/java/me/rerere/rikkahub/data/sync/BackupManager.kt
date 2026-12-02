@@ -172,7 +172,7 @@ class BackupManager(
                         // 用本机当前的备份密码解开环境变量；解不开的丢掉，其它设置照常恢复
                         val devicePassword = settingsStore.settingsFlow.value.backupPassword
                         var skippedEnvVars = 0
-                        val decodedEnvVars = settings.workspaceEnvVars.mapNotNull { variable ->
+                        val decodedEnvVars: List<me.rerere.rikkahub.data.model.WorkspaceEnvVar> = settings.workspaceEnvVars.mapNotNull { variable ->
                             if (!BackupCipher.isEncrypted(variable.value)) {
                                 variable
                             } else if (devicePassword.isNotEmpty()) {
