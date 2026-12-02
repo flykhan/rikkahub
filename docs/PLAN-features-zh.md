@@ -305,7 +305,7 @@ tar czf /workspace/.rikkahub-archive/backup.tar.gz \
 
 ### 构建前提（2026-12-02 处理）
 
-- **Firebase 暂时移除**：`app/build.gradle.kts` 去掉 `google.services` / `firebase.crashlytics` 两个插件和三条依赖，`AppModule.kt` 去掉 `Firebase.crashlytics`、`Firebase.analytics` 两个单例（全项目只有这两处引用）。提交 `5623b72`（分支 `build/no-firebase`）。
+- **Firebase 暂时移除**：`app/build.gradle.kts` 去掉 `google.services` / `firebase.crashlytics` 两个插件和三条依赖；`AppModule.kt` 去掉 `Firebase.crashlytics`、`Firebase.analytics` 两个单例；`ChatVM.kt` 去掉 `FirebaseAnalytics` 注入和 5 处 `logEvent` 埋点（CI 编译时才发现，第一次提交漏了）；`ViewModelModule.kt` 同步去掉注入。提交 `5623b72`、`d35f16e`（分支 `build/no-firebase`）。
 - **以后补回**：从上游同步这两段配置，并在 Firebase 控制台建项目、包名 `me.rerere.rikkahub`、下载 `google-services.json` 放进 `app/` 即可。
 - **CI**：新增 `.github/workflows/ci-compile.yml`，只跑 `compileGithubReleaseKotlin` + `testGithubReleaseUnitTest`，不签名不发布；推送到 `feat/**`、`build/**` 自动触发。出 APK 仍用仓库自带的 `daily-build.yml`（需要签名 secrets）。
 
