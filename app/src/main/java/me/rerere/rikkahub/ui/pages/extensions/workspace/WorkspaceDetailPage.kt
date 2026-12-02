@@ -11,6 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -69,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -118,6 +124,8 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.rememberAppLogoLayers
+import me.rerere.rikkahub.ui.components.ui.drawAppLogo
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
@@ -202,6 +210,7 @@ fun WorkspaceDetailPage(id: String) {
     // 工作区归档：导出/导入
     val toaster = LocalToaster.current
     var showArchiveMode by remember { mutableStateOf(false) }
+    var archiveSuccess by remember { mutableStateOf<Boolean?>(null) }
     var pendingArchiveFile by remember { mutableStateOf<File?>(null) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var showImportConfirm by remember { mutableStateOf(false) }
@@ -216,6 +225,7 @@ fun WorkspaceDetailPage(id: String) {
                     file.inputStream().use { input -> input.copyTo(output) }
                 } ?: error("无法写入")
             }.isSuccess
+            archiveSuccess = ok
             toaster.show(
                 if (ok) context.getString(R.string.workspace_archive_done)
                 else context.getString(R.string.workspace_archive_failed),
@@ -239,6 +249,7 @@ fun WorkspaceDetailPage(id: String) {
             onDismiss = { showArchiveMode = false },
             onPick = { mode ->
                 showArchiveMode = false
+                archiveSuccess = null
                 vm.exportArchive(mode) { file ->
                     pendingArchiveFile = file
                     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -263,7 +274,9 @@ fun WorkspaceDetailPage(id: String) {
                         if (uri != null) {
                             val input = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
                             if (input != null) {
+                                archiveSuccess = null
                                 vm.importArchive(input) { ok ->
+                                    archiveSuccess = ok
                                     toaster.show(
                                         if (ok) context.getString(R.string.workspace_archive_done)
                                         else context.getString(R.string.workspace_archive_failed),
@@ -354,6 +367,7 @@ fun WorkspaceDetailPage(id: String) {
                         onStorageMountsChange = vm::setStorageMounts,
                         onEditSsh = { navController.navigate(Screen.WorkspaceSshEditor(id)) },
                         archiveBusy = state.archiveBusy,
+                        archiveSuccess = archiveSuccess,
                         onExportArchive = { showArchiveMode = true },
                         onImportArchive = { archivePickLauncher.launch(arrayOf("application/gzip", "application/x-gzip", "application/octet-stream", "*/*")) },
                     )
@@ -517,6 +531,7 @@ private fun WorkspaceBasicPage(
     onStorageMountsChange: (List<WorkspaceStorageMount>) -> Unit,
     onEditSsh: () -> Unit,
     archiveBusy: Boolean = false,
+    archiveSuccess: Boolean? = null,
     onExportArchive: () -> Unit = {},
     onImportArchive: () -> Unit = {},
 ) {
@@ -542,7 +557,7 @@ private fun WorkspaceBasicPage(
             ) {
                 item(
                     onClick = { if (!archiveBusy) onExportArchive() },
-                    leadingContent = { CardGroupIcon(HugeIcons.File02) },
+                    leadingContent = { ArchiveLeadingIcon(archiveBusy = archiveBusy, success = archiveSuccess) },
                     headlineContent = { Text(stringResource(R.string.workspace_archive_export)) },
                     supportingContent = {
                         Text(
@@ -553,7 +568,7 @@ private fun WorkspaceBasicPage(
                 )
                 item(
                     onClick = { if (!archiveBusy) onImportArchive() },
-                    leadingContent = { CardGroupIcon(HugeIcons.Folder01) },
+                    leadingContent = { ArchiveLeadingIcon(archiveBusy = archiveBusy, success = archiveSuccess) },
                     headlineContent = { Text(stringResource(R.string.workspace_archive_import)) },
                     supportingContent = { Text(stringResource(R.string.workspace_archive_import_desc)) },
                 )
@@ -1388,4 +1403,34 @@ private fun ArchiveModeDialog(
             }
         },
     )
+}
+
+/** 归档进行中：应用图标自转；结束后显示对勾或叉 */
+@Composable
+private fun ArchiveLeadingIcon(busy: Boolean, success: Boolean?) {
+    if (busy) {
+        val layers = rememberAppLogoLayers()
+        val transition = rememberInfiniteTransition(label = "archive-progress")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
+            label = "archive-angle",
+        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .graphicsLayer { rotationZ = angle }
+                .drawAppLogo(layers),
+        )
+    } else {
+        CardGroupIcon(
+            imageVector = when (success) {
+                true -> HugeIcons.Tick01
+                false -> HugeIcons.Cancel01
+                null -> HugeIcons.File02
+            },
+        )
+    }
 }
