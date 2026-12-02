@@ -53,4 +53,4 @@ jobs:
           ./gradlew compileGithubReleaseKotlin --stacktrace
 
       - name: Unit tests
-        run: ./gradlew :app:testGithubReleaseUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
