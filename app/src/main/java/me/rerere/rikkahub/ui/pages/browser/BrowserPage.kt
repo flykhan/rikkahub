@@ -23,6 +23,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -160,9 +164,9 @@ fun BrowserPage() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     IconButton(
                         onClick = { state.goBack() },
@@ -170,28 +174,50 @@ fun BrowserPage() {
                     ) {
                         Icon(HugeIcons.ArrowTurnBackward, contentDescription = "后退")
                     }
-                    OutlinedTextField(
-                        value = address,
-                        onValueChange = { address = it },
+                    Surface(
                         modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("搜索或输入网址", style = MaterialTheme.typography.bodySmall) },
-                        textStyle = MaterialTheme.typography.bodySmall,
-                        leadingIcon = {
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Icon(
                                 imageVector = HugeIcons.Earth,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        },
-                        trailingIcon = {
+                            BasicTextField(
+                                value = address,
+                                onValueChange = { address = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                keyboardActions = KeyboardActions(onGo = { open(address) }),
+                                decorationBox = { innerTextField ->
+                                    if (address.isEmpty()) {
+                                        Text(
+                                            text = "搜索或输入网址",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    innerTextField()
+                                },
+                            )
                             IconButton(onClick = { if (hasPage) state.reload() else open(address) }) {
                                 Text("⟳", style = MaterialTheme.typography.titleMedium)
                             }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { open(address) }),
-                    )
+                        }
+                    }
                     IconButton(onClick = { showMenu = true }) {
                         Text("⋯", style = MaterialTheme.typography.titleLarge)
                     }
@@ -405,7 +431,13 @@ private fun BrowserHome(
             text = if (bookmarks.isEmpty()) "个人收藏" else "个人收藏（${bookmarks.size}）",
             style = MaterialTheme.typography.titleMedium,
         )
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -457,7 +489,11 @@ private fun BrowserHome(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpen(url) }
+                        .clickable { onOpen(url) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
                 ) {
                     Text(
                         text = url,

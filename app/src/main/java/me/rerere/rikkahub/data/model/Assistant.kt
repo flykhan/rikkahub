@@ -42,7 +42,7 @@ data class Assistant(
     val mcpServers: Set<Uuid> = emptySet(),
     val localTools: List<LocalToolOption> = listOf(LocalToolOption.TimeInfo),
     val enableWebSearch: Boolean = false, // 网络搜索开关(每个助手独立)
-    val enableBrowser: Boolean = false, // 内置浏览器控制开关(每个助手独立)
+    val enableBrowser: Boolean = true, // 内置浏览器控制开关(每个助手独立)，默认开：本地工具无额外成本
     val workspaceId: Uuid? = null,
     val background: String? = null, // 聊天页背景图地址(本地文件 URI 或网络 URL), 为 null 时无背景
     val backgroundOpacity: Float = 1.0f, // 背景图不透明度(0~1)
