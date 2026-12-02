@@ -21,7 +21,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "me.rerere.rikkahub"
+        // 自用分支：与原版 me.rerere.rikkahub 共存安装
+        applicationId = "com.flykhan.rikkahub"
         minSdk = 26
         targetSdk = 37
         versionCode = 201
