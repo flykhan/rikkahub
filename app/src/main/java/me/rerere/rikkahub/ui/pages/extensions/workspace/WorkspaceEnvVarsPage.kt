@@ -184,6 +184,17 @@ fun WorkspaceEnvVarsPage() {
                 creating = false
                 editing = null
             },
+            onDelete = { target ->
+                scope.launch {
+                    settingsStore.update { current ->
+                        current.copy(
+                            workspaceEnvVars = current.workspaceEnvVars.filterNot { it.name == target.name }
+                        )
+                    }
+                }
+                creating = false
+                editing = null
+            },
             onSave = { saved ->
                 scope.launch {
                     settingsStore.update { current ->
@@ -209,6 +220,7 @@ private fun EnvVarEditorDialog(
     existing: List<WorkspaceEnvVar>,
     onDismiss: () -> Unit,
     onSave: (WorkspaceEnvVar) -> Unit,
+    onDelete: (WorkspaceEnvVar) -> Unit,
 ) {
     var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
     var value by remember(initial) { mutableStateOf(initial?.value.orEmpty()) }
@@ -253,6 +265,17 @@ private fun EnvVarEditorDialog(
             }
         },
         confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (initial != null) {
+                    TextButton(
+                        onClick = { onDelete(initial) },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.workspace_env_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             TextButton(
                 onClick = {
                     val problem = WorkspaceEnvVar.validate(
@@ -275,6 +298,7 @@ private fun EnvVarEditorDialog(
                 }
             ) {
                 Text(stringResource(R.string.workspace_env_save))
+            }
             }
         },
         dismissButton = {

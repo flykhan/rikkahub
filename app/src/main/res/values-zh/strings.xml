@@ -1155,6 +1155,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_env_field_value">值</string>
   <string name="workspace_env_field_note">备注（可选）</string>
   <string name="workspace_env_save">保存</string>
+  <string name="workspace_env_delete">删除</string>
   <string name="workspace_env_cancel">取消</string>
   <string name="workspace_env_hint">所有工作区共用。修改会用于新的 Agent 命令和应用内终端会话，已有终端需重新打开。外部系统终端使用其自身的环境变量。</string>
 

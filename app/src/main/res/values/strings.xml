@@ -1172,6 +1172,7 @@
   <string name="workspace_env_field_value">Value</string>
   <string name="workspace_env_field_note">Note (optional)</string>
   <string name="workspace_env_save">Save</string>
+  <string name="workspace_env_delete">Delete</string>
   <string name="workspace_env_cancel">Cancel</string>
   <string name="workspace_env_hint">Shared by all workspaces. Changes apply to new Agent commands and new in-app terminal sessions; reopen existing terminals. External system terminals use their own environment.</string>
 
