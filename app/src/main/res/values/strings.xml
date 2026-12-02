@@ -1254,6 +1254,8 @@
   <string name="workspace_archive_import">Import archive</string>
   <string name="workspace_archive_import_desc">Restore this workspace from a .tar.gz</string>
   <string name="workspace_archive_busy">Working…</string>
+  <string name="workspace_archive_exporting">Exporting…</string>
+  <string name="workspace_archive_importing">Importing…</string>
   <string name="workspace_archive_mode_full">Full backup</string>
   <string name="workspace_archive_mode_full_desc">Files + rootfs user data (etc, root, home, usr/local, opt)</string>
   <string name="workspace_archive_mode_minimal">Files only</string>

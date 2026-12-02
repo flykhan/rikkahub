@@ -366,7 +366,7 @@ fun WorkspaceDetailPage(id: String) {
                         onShellCompatibilityModeChange = vm::setShellCompatibilityMode,
                         onStorageMountsChange = vm::setStorageMounts,
                         onEditSsh = { navController.navigate(Screen.WorkspaceSshEditor(id)) },
-                        archiveBusy = state.archiveBusy,
+                        archiveJob = state.archiveJob,
                         archiveSuccess = archiveSuccess,
                         onExportArchive = { showArchiveMode = true },
                         onImportArchive = { archivePickLauncher.launch(arrayOf("application/gzip", "application/x-gzip", "application/octet-stream", "*/*")) },
@@ -530,7 +530,7 @@ private fun WorkspaceBasicPage(
     onShellCompatibilityModeChange: (Boolean) -> Unit,
     onStorageMountsChange: (List<WorkspaceStorageMount>) -> Unit,
     onEditSsh: () -> Unit,
-    archiveBusy: Boolean = false,
+    archiveJob: WorkspaceArchiveJob? = null,
     archiveSuccess: Boolean? = null,
     onExportArchive: () -> Unit = {},
     onImportArchive: () -> Unit = {},
@@ -556,21 +556,36 @@ private fun WorkspaceBasicPage(
                 title = { Text(stringResource(R.string.workspace_archive_title)) },
             ) {
                 item(
-                    onClick = { if (!archiveBusy) onExportArchive() },
-                    leadingContent = { ArchiveLeadingIcon(archiveBusy = archiveBusy, success = archiveSuccess) },
+                    onClick = { if (archiveJob == null) onExportArchive() },
+                    leadingContent = {
+                        ArchiveLeadingIcon(
+                            busy = archiveJob == WorkspaceArchiveJob.EXPORT,
+                            success = if (archiveJob == WorkspaceArchiveJob.EXPORT) archiveSuccess else null,
+                        )
+                    },
                     headlineContent = { Text(stringResource(R.string.workspace_archive_export)) },
                     supportingContent = {
                         Text(
-                            if (archiveBusy) stringResource(R.string.workspace_archive_busy)
+                            if (archiveJob == WorkspaceArchiveJob.EXPORT) stringResource(R.string.workspace_archive_exporting)
                             else stringResource(R.string.workspace_archive_export_desc)
                         )
                     },
                 )
                 item(
-                    onClick = { if (!archiveBusy) onImportArchive() },
-                    leadingContent = { ArchiveLeadingIcon(archiveBusy = archiveBusy, success = archiveSuccess) },
+                    onClick = { if (archiveJob == null) onImportArchive() },
+                    leadingContent = {
+                        ArchiveLeadingIcon(
+                            busy = archiveJob == WorkspaceArchiveJob.IMPORT,
+                            success = if (archiveJob == WorkspaceArchiveJob.IMPORT) archiveSuccess else null,
+                        )
+                    },
                     headlineContent = { Text(stringResource(R.string.workspace_archive_import)) },
-                    supportingContent = { Text(stringResource(R.string.workspace_archive_import_desc)) },
+                    supportingContent = {
+                        Text(
+                            if (archiveJob == WorkspaceArchiveJob.IMPORT) stringResource(R.string.workspace_archive_importing)
+                            else stringResource(R.string.workspace_archive_import_desc)
+                        )
+                    },
                 )
             }
         }
