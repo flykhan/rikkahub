@@ -65,6 +65,11 @@ import me.rerere.hugeicons.stroke.MagicWand01
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.rikkahub.data.browser.BrowserBookmark
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import me.rerere.rikkahub.data.browser.BrowserSessionState
+import me.rerere.rikkahub.data.browser.BrowserStateStore
+import me.rerere.rikkahub.data.browser.BrowserTabState
 import me.rerere.rikkahub.data.browser.BrowserBookmarks
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -91,15 +96,50 @@ fun BrowserPage() {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val bookmarks = remember { BrowserBookmarks(context) }
+    val stateStore = remember { BrowserStateStore(context) }
+    val savedSession = remember { stateStore.load() }
     var bookmarkList by remember { mutableStateOf(bookmarks.load()) }
 
     var address by remember { mutableStateOf("") }
     var hasPage by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
-    val history = remember { mutableStateListOf<String>() }
-    val tabs = remember { mutableStateListOf(BrowserTab()) }
-    var currentTab by remember { mutableIntStateOf(0) }
+    var showSettings by remember { mutableStateOf(false) }
+    var searchEngine by remember { mutableStateOf(savedSession.searchEngine) }
+    val history = remember {
+        mutableStateListOf<String>().apply { addAll(savedSession.history.takeLast(50)) }
+    }
+    val tabs = remember {
+        mutableStateListOf<BrowserTab>().apply {
+            savedSession.tabs.forEach { add(BrowserTab(it.url, it.title)) }
+            if (isEmpty()) add(BrowserTab())
+        }
+    }
+    var currentTab by remember {
+        mutableIntStateOf(savedSession.currentIndex.coerceIn(0, tabs.lastIndex))
+    }
+
+    // 恢复上次的页面
+    LaunchedEffect(Unit) {
+        val tab = tabs[currentTab]
+        if (tab.url != "about:blank") {
+            state.loadUrl(tab.url)
+            address = tab.url
+            hasPage = true
+        }
+    }
+
+    // 标签页/历史/搜索引擎变化就落盘
+    LaunchedEffect(tabs.toList(), currentTab, history.toList(), searchEngine) {
+        stateStore.save(
+            BrowserSessionState(
+                tabs = tabs.map { BrowserTabState(it.url, it.title) },
+                currentIndex = currentTab,
+                history = history.takeLast(50),
+                searchEngine = searchEngine,
+            )
+        )
+    }
 
     LaunchedEffect(state.currentUrl) {
         val url = state.currentUrl
@@ -119,7 +159,7 @@ fun BrowserPage() {
     }
 
     fun open(raw: String) {
-        val url = normalizeAddress(raw)
+        val url = normalizeAddress(raw, searchEngine)
         state.loadUrl(url)
         address = url
         hasPage = true
@@ -335,6 +375,10 @@ fun BrowserPage() {
                         toaster.show("已复制网页地址，回到对话里让 AI 处理", type = ToastType.Success)
                     }
                 }
+                BrowserMenuItem("浏览器设置", HugeIcons.Settings03) {
+                    showMenu = false
+                    showSettings = true
+                }
                 BrowserMenuItem("关闭浏览器", HugeIcons.Cancel01) {
                     showMenu = false
                     navController.popBackStack()
@@ -359,8 +403,56 @@ fun BrowserPage() {
                     BrowserMenuFooter(
                         icon = HugeIcons.Settings03,
                         label = "浏览器设置",
-                        onClick = { showMenu = false; toaster.show("浏览器设置暂未开放") },
+                        onClick = { showMenu = false; showSettings = true },
                     )
+                }
+            }
+        }
+    }
+
+    if (showSettings) {
+        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    text = "搜索引擎",
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                listOf(
+                    "bing" to "Bing",
+                    "google" to "Google",
+                    "baidu" to "百度",
+                    "duckduckgo" to "DuckDuckGo",
+                ).forEach { (key, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { searchEngine = key }
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, modifier = Modifier.weight(1f))
+                        if (searchEngine == key) {
+                            Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                BrowserMenuItem("清除历史记录", HugeIcons.Clock01, supporting = "${history.size} 条") {
+                    history.clear()
+                    toaster.show("已清除历史记录")
+                }
+                BrowserMenuItem("清除书签", HugeIcons.Book03, supporting = "${bookmarkList.size} 条") {
+                    bookmarks.save(emptyList())
+                    bookmarkList = emptyList()
+                    toaster.show("已清除书签")
+                }
+                BrowserMenuItem("清除 Cookie 与站点数据", HugeIcons.Cancel01) {
+                    CookieManager.getInstance().removeAllCookies(null)
+                    WebStorage.getInstance().deleteAllData()
+                    toaster.show("已清除站点数据，需要重新登录", type = ToastType.Success)
+                }
+                BrowserMenuItem("关闭设置", HugeIcons.Cancel01) {
+                    showSettings = false
                 }
             }
         }
@@ -552,13 +644,25 @@ private fun BrowserMenuFooter(
     }
 }
 
-private fun normalizeAddress(raw: String): String {
+private fun normalizeAddress(raw: String, engine: String): String {
     val trimmed = raw.trim()
+    val query = java.net.URLEncoder.encode(trimmed, "UTF-8")
+    val searchBase = when (engine) {
+        "google" -> "https://www.google.com/search?q=$query"
+        "baidu" -> "https://www.baidu.com/s?wd=$query"
+        "duckduckgo" -> "https://duckduckgo.com/?q=$query"
+        else -> "https://www.bing.com/search?q=$query"
+    }
     return when {
-        trimmed.isEmpty() -> "https://www.bing.com"
+        trimmed.isEmpty() -> when (engine) {
+            "google" -> "https://www.google.com"
+            "baidu" -> "https://www.baidu.com"
+            "duckduckgo" -> "https://duckduckgo.com"
+            else -> "https://www.bing.com"
+        }
         trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("about:") ->
             trimmed
         trimmed.contains('.') && !trimmed.contains(' ') -> "https://$trimmed"
-        else -> "https://www.bing.com/search?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
+        else -> searchBase
     }
 }
