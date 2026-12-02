@@ -10,13 +10,18 @@ import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.ui.UIMessage
+import android.content.Context
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.retryPolicy
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import me.rerere.rikkahub.data.model.SubagentKind
 import me.rerere.rikkahub.data.model.SubagentOutcome
+import me.rerere.rikkahub.utils.JsonInstant
+import java.io.File
 import kotlin.uuid.Uuid
 
 /**
@@ -26,6 +31,7 @@ import kotlin.uuid.Uuid
  * 区别只有三点：系统提示换成子代理的、消息只有一条任务描述、最多跑 hardTurnLimit 步。
  */
 class SubagentRunner(
+    private val context: Context,
     private val providerManager: ProviderManager,
     private val settingsStore: SettingsStore,
 ) {
@@ -53,13 +59,16 @@ class SubagentRunner(
             override suspend fun prepareStep(messages: List<UIMessage>): StepRequest {
                 val system = (listOf(systemPrompt) + tools.map { it.systemPrompt(model, messages) })
                     .filter { it.isNotBlank() }
+
                     .joinToString("\n")
                 return StepRequest(messages = listOf(UIMessage.system(system)) + messages, params = params)
             }
         }
 
+        val runId = Uuid.random().toString()
         return runCatching {
-            val finished = runAgent(
+            val finished = withTimeout(SUBAGENT_TIMEOUT_MS) {
+                runAgent(
                 request = AgentRequest(
                     provider = provider,
                     providerSetting = providerSetting,
@@ -71,6 +80,7 @@ class SubagentRunner(
                 ),
                 hooks = hooks,
             ).filterIsInstance<AgentEvent.Finished>().single()
+            }
 
             val text = finished.message.parts
                 .filterIsInstance<UIMessagePart.Text>()
@@ -82,6 +92,7 @@ class SubagentRunner(
             } else {
                 null
             }
+            saveSidechain(runId, finished.message)
             SubagentOutcome(
                 kind = kind,
                 task = task,
@@ -89,6 +100,7 @@ class SubagentRunner(
                 text = text.take(4000),
                 steps = steps,
                 error = note,
+                runId = runId,
             )
         }.getOrElse { error ->
             SubagentOutcome(
@@ -97,8 +109,25 @@ class SubagentRunner(
                 ok = false,
                 text = "",
                 steps = 0,
-                error = error.message ?: "子代理执行失败",
+                error = when (error) {
+                    is TimeoutCancellationException ->
+                        "SUBAGENT_TIMEOUT: 超过 $SUBAGENT_TIMEOUT_LABEL 未完成，可调高轮次上限或拆分任务"
+                    else -> error.message ?: "子代理执行失败"
+                },
+                runId = runId,
             )
+        }
+    }
+
+    /** 把子代理的完整执行记录存到 files/subagent_runs/，主对话只拿到结论 */
+    private fun saveSidechain(runId: String, message: UIMessage) {
+        runCatching {
+            val dir = File(context.filesDir, SIDECHAIN_DIR).apply { mkdirs() }
+            File(dir, "$runId.json").writeText(
+                JsonInstant.encodeToString(UIMessage.serializer(), message)
+            )
+            // 只保留最近 50 份
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(50)?.forEach { it.delete() }
         }
     }
 
@@ -128,3 +157,8 @@ class SubagentRunner(
         """.trimIndent()
     }
 }
+
+private const val SIDECHAIN_DIR = "subagent_runs"
+private const val SUBAGENT_TIMEOUT_MS = 10 * 60 * 1000L
+private const val SUBAGENT_TIMEOUT_LABEL = "10 分钟"
+

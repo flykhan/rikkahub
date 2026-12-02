@@ -38,4 +38,5 @@ data class SubagentOutcome(
     val text: String,
     val steps: Int,
     val error: String? = null,
+    val runId: String? = null,
 )

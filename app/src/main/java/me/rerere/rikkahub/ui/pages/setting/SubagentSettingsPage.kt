@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +19,18 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,6 +42,7 @@ import me.rerere.rikkahub.data.model.SubagentSettings
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.compose.koinInject
+import java.io.File
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,7 +51,20 @@ fun SubagentSettingsPage() {
     val settingsStore = koinInject<SettingsStore>()
     val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val subagent = settings.subagent
+    var runs by remember { mutableStateOf<List<File>>(emptyList()) }
+    var viewing by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        runs = runCatching {
+            File(context.filesDir, "subagent_runs")
+                .listFiles()
+                ?.sortedByDescending { it.lastModified() }
+                ?.take(20)
+                .orEmpty()
+        }.getOrDefault(emptyList())
+    }
 
     fun update(block: (SubagentSettings) -> SubagentSettings) {
         scope.launch {
@@ -148,6 +171,50 @@ fun SubagentSettingsPage() {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
+                        text = stringResource(R.string.subagent_runs_title, runs.size),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (runs.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.subagent_runs_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        runs.forEach { file ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewing = runCatching { file.readText().take(20_000) }.getOrDefault("读取失败")
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = file.nameWithoutExtension.take(8),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${file.length() / 1024} KB",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
                         text = stringResource(R.string.subagent_default_kind),
                         style = MaterialTheme.typography.titleMedium,
                     )
@@ -168,6 +235,25 @@ fun SubagentSettingsPage() {
                 }
             }
         }
+    }
+
+    viewing?.let { content ->
+        AlertDialog(
+            onDismissRequest = { viewing = null },
+            title = { Text(stringResource(R.string.subagent_runs_view)) },
+            text = {
+                Text(
+                    text = content,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 40,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewing = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 }
 

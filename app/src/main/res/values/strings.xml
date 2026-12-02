@@ -1177,6 +1177,9 @@
   <string name="subagent_kind_worker">Worker</string>
   <string name="subagent_kind_general">General</string>
   <string name="subagent_kind_desc">Explore and Plan are read-only; Worker can write but must declare write_paths</string>
+  <string name="subagent_runs_title">Recent runs (%1$d)</string>
+  <string name="subagent_runs_empty">No runs yet</string>
+  <string name="subagent_runs_view">Run transcript</string>
   <string name="extensions_page_subagent">Subagents</string>
   <string name="extensions_page_subagent_desc">Delegate subtasks to isolated agents</string>
   <string name="workspace_env_privacy_title">Privacy mode</string>

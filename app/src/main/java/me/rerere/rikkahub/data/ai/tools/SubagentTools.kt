@@ -184,7 +184,7 @@ object SubagentTools {
         return outcomes.joinToString("\n\n") { outcome ->
             buildString {
                 appendLine("## ${outcome.kind.name.lowercase()} · ${outcome.task.take(60)}")
-                appendLine("ok=${outcome.ok} steps=${outcome.steps}")
+                appendLine("ok=${outcome.ok} steps=${outcome.steps}${outcome.runId?.let { " run=$it" }.orEmpty()}")
                 outcome.error?.let { appendLine("note: $it") }
                 appendLine()
                 append(outcome.text.ifBlank { "(无输出)" })

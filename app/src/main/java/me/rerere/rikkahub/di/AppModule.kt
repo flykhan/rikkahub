@@ -117,7 +117,7 @@ val appModule = module {
     }
 
     single {
-        me.rerere.rikkahub.data.ai.SubagentRunner(get(), get())
+        me.rerere.rikkahub.data.ai.SubagentRunner(get(), get(), get())
     }
 
     single {

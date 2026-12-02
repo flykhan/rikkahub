@@ -1160,6 +1160,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="subagent_kind_worker">执行</string>
   <string name="subagent_kind_general">通用</string>
   <string name="subagent_kind_desc">侦察/规划只读；执行可以写，但必须声明可写路径</string>
+  <string name="subagent_runs_title">最近运行（%1$d）</string>
+  <string name="subagent_runs_empty">还没有运行记录</string>
+  <string name="subagent_runs_view">运行记录</string>
   <string name="extensions_page_subagent">子代理</string>
   <string name="extensions_page_subagent_desc">把子任务交给隔离的代理执行</string>
   <string name="workspace_env_privacy_title">隐私模式</string>
