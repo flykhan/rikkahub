@@ -1484,7 +1484,7 @@ private fun ArchiveLeadingIcon(busy: Boolean, success: Boolean?) {
         )
     } else {
         CardGroupIcon(
-            imageVector = when (success) {
+            icon = when (success) {
                 true -> HugeIcons.Tick01
                 false -> HugeIcons.Cancel01
                 null -> HugeIcons.File02
