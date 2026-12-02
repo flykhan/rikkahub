@@ -60,15 +60,45 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleGithubRelease --stacktrace
 
+      - name: Generate release notes
+        run: |
+          PREV=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          {
+            echo "## RikkaHub+ ${{ github.ref_name }}"
+            echo ""
+            echo "基于上游 RikkaHub 的自用构建，包名 \`com.flykhan.rikkahub\`，可与官方版共存。"
+            echo ""
+            echo "### 本次变更"
+            echo ""
+            if [ -n "$PREV" ]; then
+              git log --pretty=format:'- %s' "$PREV..HEAD"
+            else
+              git log --pretty=format:'- %s' -20
+            fi
+            echo ""
+            echo ""
+            echo "### 安装"
+            echo ""
+            echo "- 下载 \`RikkaHubPlus-<版本>-arm64-v8a.apk\`（小米 13 等 arm64 设备）"
+            echo "- 与旧版同签名，可直接覆盖安装；与原版 RikkaHub 包名不同，可同时存在"
+            echo "- Obtainium 添加 \`https://github.com/flykhan/rikkahub\` 自动更新"
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Rename APKs
+        run: |
+          mkdir -p artifacts
+          VERSION="${GITHUB_REF_NAME#v}"
+          for f in app/build/outputs/apk/github/release/*.apk; do
+            base=$(basename "$f" .apk)
+            abi=$(echo "$base" | sed -E 's/^app-github-(.*)-release$/\1/')
+            cp "$f" "artifacts/RikkaHubPlus-${VERSION}-${abi}.apk"
+          done
+          ls -l artifacts
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/github/release/*.apk
+          files: artifacts/*.apk
           prerelease: false
-          body: |
-            RikkaHub+ 自用构建，包名 `com.flykhan.rikkahub`，可与原版共存。
-
-            - 环境变量：工作区页右上角齿轮 → 环境变量（隐私模式默认开）
-            - 工作区归档导出：完整 / 最小 / 隐私三档（UI 入口开发中）
-
-            安装前请先卸载同签名的旧版本再安装，或直接覆盖同签名版本。
+          body_path: release-notes.md
