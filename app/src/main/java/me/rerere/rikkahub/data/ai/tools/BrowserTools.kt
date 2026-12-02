@@ -32,12 +32,13 @@ object BrowserTools {
     fun create(manager: BrowserSessionManager, conversationKey: String): Tool = Tool(
         name = NAME,
         description = """
-            控制应用内置的无界面浏览器（使用应用自己的 Cookie 和登录态）。
-            先 open 打开页面，再 read 读取正文，需要交互时用 click / type / scroll，最后可 screenshot 截图查看。
-            action 取值：${ACTIONS.joinToString(", ")}。
+            应用内置的真实浏览器（有界面、共享登录态）。需要看网页、点击、填表、滚动、截图时优先用它，
+            不要在沙箱里安装浏览器，也不要用 node/curl 去抓 HTML——动态页面抓不到内容，browser 工具可以。
+            先 open 打开地址（如 open action=open url=flykhan.com），再按需 read / click / type / scroll / screenshot。
+            action 取值：open, read, html, click, type, scroll, screenshot, back, reload, close, status。
             - open: 打开 url，返回标题和正文摘要
             - read: 读取当前页面正文（可带 selector 只看某个区域）
-            - html: 读取当前页 HTML（截断 64KB，可带 selector）
+            - html: 读取当前页 HTML（截断 64KB）
             - click: 点击 selector 匹配的第一个元素
             - type: 给输入框填值（不提交表单）
             - scroll: 滚动页面，dy 正数向下
