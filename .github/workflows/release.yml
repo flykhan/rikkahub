@@ -58,6 +58,12 @@ jobs:
           echo "${{ secrets.KEY_BASE64 }}" | base64 -d > app/app.key
           echo "${{ secrets.SIGNING_CONFIG }}" > local.properties
 
+      - name: Compute version code
+        run: |
+          N=$(echo "${GITHUB_REF_NAME}" | sed -E 's/.*-fly\.([0-9]+)$/\1/')
+          echo "RIKKA_VERSION_CODE=$((300 + N))" >> "$GITHUB_ENV"
+          echo "versionCode = $((300 + N))"
+
       - name: Build
         run: |
           chmod +x gradlew

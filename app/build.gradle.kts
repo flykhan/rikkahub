@@ -25,7 +25,8 @@ android {
         applicationId = "com.flykhan.rikkahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 201
+        // 每次发版由 release.yml 按 fly 序号注入，保证 Obtainium 能识别为升级
+        versionCode = System.getenv("RIKKA_VERSION_CODE")?.toIntOrNull() ?: 201
         versionName = "3.3.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
