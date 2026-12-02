@@ -58,7 +58,7 @@ object SubagentTools {
             tasks 里的每个元素：
             - kind: explore（只读侦察）/ plan（只读方案）/ worker（可写）/ general（兜底）
             - task: 任务描述，越具体越好
-            - write_paths: kind=worker 时的可写路径前缀，例如 ["/workspace/src"]
+            - write_paths: kind=worker 时的可写路径前缀，例如 ['/workspace/src']
             - max_turns: 可选，轮次上限
         """.trimIndent().replace("\n", " "),
         parameters = {
@@ -123,7 +123,7 @@ object SubagentTools {
             val workers = requests.filter { it.kind == SubagentKind.WORKER }
             workers.firstOrNull { it.writePaths.isEmpty() }?.let {
                 return@Tool listOf(
-                    UIMessagePart.Text("WRITE_PATHS_REQUIRED: worker 子任务必须声明 write_paths，例如 ["/workspace/src"]"),
+                    UIMessagePart.Text("WRITE_PATHS_REQUIRED: worker 子任务必须声明 write_paths，例如 ['/workspace/src']"),
                 )
             }
             val conflict = findWritePathConflict(workers)
