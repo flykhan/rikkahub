@@ -35,6 +35,7 @@ class SubagentRunner(
         task: String,
         tools: List<Tool>,
         maxTurns: Int? = null,
+        writePaths: List<String> = emptyList(),
     ): SubagentOutcome {
         val settings = settingsStore.awaitLoaded()
         val slotModelId = settings.subagent.slotModelIds.firstOrNull()
@@ -46,7 +47,7 @@ class SubagentRunner(
 
         val limit = (maxTurns ?: settings.subagent.hardTurnLimit)
             .coerceIn(1, settings.subagent.hardTurnLimit.coerceAtLeast(1))
-        val systemPrompt = buildSystemPrompt(kind)
+        val systemPrompt = buildSystemPrompt(kind, writePaths)
         val params = backgroundTextGenerationParams(model, Uuid.random(), ReasoningLevel.AUTO)
         val hooks = object : AgentHooks {
             override suspend fun prepareStep(messages: List<UIMessage>): StepRequest {
@@ -101,7 +102,7 @@ class SubagentRunner(
         }
     }
 
-    private fun buildSystemPrompt(kind: SubagentKind): String = when (kind) {
+    private fun buildSystemPrompt(kind: SubagentKind, writePaths: List<String>): String = when (kind) {
         SubagentKind.EXPLORE -> """
             你是侦察型子代理。任务是调研并把结论带回去。
             只能读取信息，不要修改文件、不要执行会改变系统状态的命令。
@@ -113,10 +114,13 @@ class SubagentRunner(
             只读信息，输出分步骤的计划、风险和需要确认的点，控制在 200 行以内。
         """.trimIndent()
 
-        SubagentKind.WORKER -> """
-            你是执行型子代理。任务是按描述把活干完。
-            只能在允许的写路径内修改文件，改完简述改动点和结果。
-        """.trimIndent()
+        SubagentKind.WORKER -> buildString {
+            appendLine("你是执行型子代理。任务是按描述把活干完。")
+            if (writePaths.isNotEmpty()) {
+                appendLine("只允许在这些路径内修改文件：${writePaths.joinToString(", ")}")
+            }
+            appendLine("改完简述改动点和结果。")
+        }
 
         SubagentKind.GENERAL -> """
             你是通用子代理。按任务描述自行判断该做什么，必要时使用工具，最后给出简短结论。

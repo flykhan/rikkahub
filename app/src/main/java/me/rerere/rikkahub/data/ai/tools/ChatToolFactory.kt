@@ -110,6 +110,7 @@ class ChatToolFactory(
                 runner = subagentRunner,
                 parentTools = tools,
                 defaultKind = settings.subagent.defaultKind,
+                maxConcurrency = settings.subagent.maxConcurrency,
             )
         } else {
             tools

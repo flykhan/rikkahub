@@ -18,6 +18,11 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.SubagentRunner
 import me.rerere.rikkahub.data.model.SubagentKind
 import me.rerere.rikkahub.data.model.SubagentOutcome
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * 子代理协调工具：主对话把子任务派给一个独立的子代理，只收回结论。
@@ -42,6 +47,7 @@ object SubagentTools {
         runner: SubagentRunner,
         parentTools: List<Tool>,
         defaultKind: SubagentKind,
+        maxConcurrency: Int = 3,
     ): Tool = Tool(
         name = NAME,
         description = """
@@ -91,21 +97,78 @@ object SubagentTools {
         execute = { input ->
             val params = input.jsonObject
             val elements = params["tasks"]?.jsonArray ?: buildJsonArray { }
-            val outcomes = buildList {
-                for (element in elements) {
-                    val obj = element.jsonObject
-                    val kind = obj["kind"]?.jsonPrimitive?.contentOrNull
-                        ?.let { runCatching { SubagentKind.valueOf(it.uppercase()) }.getOrNull() }
-                        ?: defaultKind
-                    val task = obj["task"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                    if (task.isEmpty()) continue
-                    val maxTurns = obj["max_turns"]?.jsonPrimitive?.intOrNull
-                    add(runner.run(kind, task, toolsFor(kind, parentTools), maxTurns))
-                }
+            val requests = elements.mapNotNull { element ->
+                val obj = element.jsonObject
+                val kind = obj["kind"]?.jsonPrimitive?.contentOrNull
+                    ?.let { runCatching { SubagentKind.valueOf(it.uppercase()) }.getOrNull() }
+                    ?: defaultKind
+                val task = obj["task"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (task.isEmpty()) return@mapNotNull null
+                val writePaths = obj["write_paths"]?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    ?.filter { it.isNotBlank() }
+                    .orEmpty()
+                val maxTurns = obj["max_turns"]?.jsonPrimitive?.intOrNull
+                SubagentRequest(kind, task, writePaths, maxTurns)
             }
+
+            if (requests.isEmpty()) return@Tool listOf(UIMessagePart.Text("没有可执行的子任务"))
+
+            // worker 必须声明可写路径，且多个 worker 之间不能重叠
+            val workers = requests.filter { it.kind == SubagentKind.WORKER }
+            workers.firstOrNull { it.writePaths.isEmpty() }?.let {
+                return@Tool listOf(
+                    UIMessagePart.Text("WRITE_PATHS_REQUIRED: worker 子任务必须声明 write_paths，例如 ["/workspace/src"]"),
+                )
+            }
+            val conflict = findWritePathConflict(workers)
+            if (conflict != null) {
+                return@Tool listOf(
+                    UIMessagePart.Text("WRITE_PATH_CONFLICT: $conflict，同一批 worker 的可写路径不能重叠"),
+                )
+            }
+
+            val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
+            val outcomes = coroutineScope {
+                requests.map { request ->
+                    async {
+                        semaphore.withPermit {
+                            runner.run(
+                                kind = request.kind,
+                                task = request.task,
+                                tools = toolsFor(request.kind, parentTools),
+                                maxTurns = request.maxTurns,
+                                writePaths = request.writePaths,
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
+
             listOf(UIMessagePart.Text(render(outcomes)))
         },
     )
+
+    private data class SubagentRequest(
+        val kind: SubagentKind,
+        val task: String,
+        val writePaths: List<String>,
+        val maxTurns: Int?,
+    )
+
+    private fun findWritePathConflict(workers: List<SubagentRequest>): String? {
+        val all = workers.flatMap { worker -> worker.writePaths.map { it.trimEnd('/') } }
+        for (i in all.indices) {
+            for (j in i + 1 until all.size) {
+                val a = all[i]
+                val b = all[j]
+                if (a == b || a.startsWith("$b/") || b.startsWith("$a/")) {
+                    return "$a 与 $b"
+                }
+            }
+        }
+        return null
+    }
 
     private fun toolsFor(kind: SubagentKind, parentTools: List<Tool>): List<Tool> {
         val withoutSelf = parentTools.filter { it.name != NAME }

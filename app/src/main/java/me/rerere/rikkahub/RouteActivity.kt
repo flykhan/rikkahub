@@ -571,6 +571,10 @@ class RouteActivity : ComponentActivity() {
                                 me.rerere.rikkahub.ui.pages.browser.BrowserPage()
                             }
 
+                            entry<Screen.SubagentSettings> {
+                                me.rerere.rikkahub.ui.pages.setting.SubagentSettingsPage()
+                            }
+
                             entry<Screen.Workspaces> {
                                 WorkspacePage()
                             }
@@ -823,6 +827,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object Browser : Screen
+
+    @Serializable
+    data object SubagentSettings : Screen
 
     @Serializable
     data class WorkspaceDetail(val id: String) : Screen
