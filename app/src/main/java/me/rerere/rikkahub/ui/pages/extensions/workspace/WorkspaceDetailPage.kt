@@ -241,7 +241,7 @@ fun WorkspaceDetailPage(id: String) {
                 vm.exportArchive(mode) { file ->
                     pendingArchiveFile = file
                     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                    val name = "RikkaHub-${state.workspace?.name ?: "workspace"}-$stamp.tar.gz"
+                    val name = "RikkaHubPlus-${state.workspace?.name ?: "workspace"}-$stamp.tar.gz"
                     archiveSaveLauncher.launch(name)
                 }
             },
