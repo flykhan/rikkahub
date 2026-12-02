@@ -820,6 +820,7 @@ sealed interface Screen : NavKey {
     @Serializable
     data class WorkspaceDetail(val id: String) : Screen
 
+    @Serializable
     data object WorkspaceEnvVars : Screen
 
     @Serializable
