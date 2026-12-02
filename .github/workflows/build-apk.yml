@@ -1,7 +1,11 @@
 name: Build APK
 
-# 手动触发，只产出可安装的 APK，不发布 Release。
+# 只产出可安装的 APK，不发布 Release。
+# 触发方式：打 apk-* 标签推送（默认分支没有这个文件时 workflow_dispatch 不可用）
 on:
+  push:
+    tags:
+      - 'apk-*'
   workflow_dispatch:
 
 jobs:
