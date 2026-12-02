@@ -1,7 +1,32 @@
-# RikkaHub+ 后续功能计划书（四项）
+# RikkaHub+ 后续四项功能计划书（调研版 v2）
 
 - 状态：草案，待讨论
 - 日期：2026-12-03
+- 参考：OpenMinis（iOS/Android）、Operit AI（Android）、Claude Code、项目现有代码
+
+---
+
+## 零、参考项目速查
+
+### OpenMinis 的做法
+| 功能 | 它的实现 | 值得抄的点 |
+|---|---|---|
+| 定时任务 | AlarmManager 驱动；单次/每天/工作日/自定义；**任务卡片显示下次触发时间，可立即执行/跳过/取消**；每个任务有详情页（参数、状态、历史）；**App 被杀后错过的运行会补跑**；AI 可通过 `minis-schedule` 自己建任务 | 卡片化 + 补跑 + AI 自建任务 |
+| 语音 | Send 等识别结果，卡住可重试或换模型；音量滑块；语音修正（把口误还原成英文术语）；Fish Audio 音色克隆 | 失败重试与换模型、音量控制 |
+| 浏览器 | 多标签、**用户可随时接管**；本地 HTML 全屏预览；浮窗收起 | 接管 + 预览 |
+| 子代理 | 完成的子代理可继续派活；Stop 只结束当前回合 | 可续派、粒度化停止 |
+| 计划板 | AI 有独立任务列表（加/改/删/查）；**文件改动前打检查点，可回滚** | 计划板 + 文件检查点 |
+
+### Operit 的做法
+| 功能 | 它的实现 | 值得抄的点 |
+|---|---|---|
+| 工作流 | 可视化节点（触发/执行/条件/提取）；5 种触发：手动、定时（含 cron）、Tasker、意图、语音、App 启动 | 触发方式全、条件节点 |
+| 计划模式 | v1.12 的 Plan-mode IPC：Agent 显式「先想后做」 | 计划与执行分离 |
+| 语音 | 连续对话、本地 STT、**语音唤醒（关键词）**、多 TTS 供应商 | 唤醒词、本地识别 |
+
+### Claude Code
+- Plan mode / ExitPlanMode：先出计划，用户批准后才动手
+- 子代理：工具 allowlist、禁止嵌套、独立上下文
 
 ---
 
@@ -9,136 +34,164 @@
 
 ### 现状
 `spawn_agent` 已实现：四种 kind、并行、write_paths 校验、10 分钟超时、sidechain 记录。
-但 worker 被派出去就直接改文件，没有「先看计划再批准」这一步。
+worker 一被派出就直接改文件。
 
-### 方案：计划闸门
-1. **触发条件**：`kind == WORKER` 且声明了 write_paths
-2. **第一步只跑规划**：用 PLAN 模式跑一次，产出「要改哪些文件、怎么改、风险」
-3. **返回主对话**：工具结果带 `awaiting_approval: true` + 计划正文
-4. **用户批准**：对话里点「批准」→ 主对话带 `approved_plan_id` 再次调用，这次才执行
-5. **拒绝**：点「拒绝」→ 返回「用户拒绝，请调整方案」
-6. 侦察/规划 kind 不走闸门（本来就只读）
+### 方案（融合 OpenMinis 计划板 + Claude Code plan mode）
+
+**A. 计划闸门**
+1. `kind == WORKER` 且声明 write_paths 时，先以 PLAN 模式跑一次，产出：要改哪些文件、怎么改、风险
+2. 工具结果返回 `awaiting_approval: true` + 计划正文 + `plan_id`
+3. 用户点「批准」→ 主对话带 `approved_plan_id` 再调一次，这次真正执行
+4. 拒绝则返回「用户拒绝，请调整方案」
+5. 计划缓存 10 分钟过期
+
+**B. 计划板（可选，OpenMinis 的做法）**
+- 给主对话一个轻量任务列表（`plan_add / plan_update / plan_list`），存在 `files/plans/<conversationId>.json`
+- 在对话顶部显示「当前计划 3 项，完成 1」
+- 让长任务有显式进度，而不是埋在工具调用里
 
 ### 实现要点
-- 计划缓存 `files/subagent_plans/<id>.json`，10 分钟过期
-- `spawn_agent` 参数增加 `approved_plan_id`
-- 工具卡片加「批准执行 / 改方案」按钮，复用现有审批 UI 模式
+- 计划存 `files/subagent_plans/<id>.json`
+- 工具卡片加「批准执行 / 改方案」按钮（复用现有工具审批 UI 的交互样式）
+- 侦察/规划 kind 不走闸门
 
 ### 工作量
-1-2 天，主要成本在 UI 按钮与状态回传。
+1-2 天（闸门）；计划板另 1-2 天。
 
 ### 决策点
 - 只对写操作过闸门，还是所有 worker？建议只对写。
-- 计划过期时间：建议 10 分钟，避免用旧计划执行。
+- 计划板要不要一起做？我建议先只做闸门，计划板看需求。
 
 ---
 
 ## 二、定时任务
 
 ### 现状
-全仓**没有任何定时调度**（无 WorkManager / AlarmManager），只有通知提醒，不跑任务。
+项目里**没有任何调度能力**（无 WorkManager / AlarmManager）。
 
-### 目标
-固定时间让 AI 跑预设任务：检查上游更新、汇总昨天对话、定时抓网页变化。
+### 方案（照 OpenMinis 的体验做，用 Android 的调度）
 
-### 方案
-1. **调度**：`WorkManager` + `PeriodicWorkRequest`（最小 15 分钟）
-   - 优点：系统统一调度、重启保留
-   - 缺点：国产 ROM 会杀后台，触发可能延迟
-2. **保活**：引导加入电池白名单/自启动白名单；任务执行时用前台服务 + 常驻通知
-3. **数据模型**：
+1. **调度层**：`AlarmManager.setExactAndAllowWhileIdle`（OpenMinis 用的也是 AlarmManager，比 WorkManager 更准点）
+   - 需要 `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` 权限（Android 12+）
+   - 抢不到精确闹钟时降级到 `setAndAllowWhileIdle`
+2. **补跑**：每次启动检查「上次预定时间 < 现在 且 未跑」→ 标记 `missed`，在任务卡片上提示「有 1 次错过，补跑？」（OpenMinis 的错过后补上）
+3. **任务模型**：
    ```kotlin
    data class ScheduledTask(
-       val id: Uuid, val name: String, val prompt: String,
-       val assistantId: Uuid, val hour: Int, val minute: Int,
-       val repeat: Repeat(daily/weekly/days),
-       val enabled: Boolean, val lastRunAt: Long?, val lastResult: String?,
+       val id: Uuid,
+       val name: String,
+       val prompt: String,
+       val assistantId: Uuid,
+       val mode: RunMode,        // NEW_CONVERSATION / APPEND_TO_EXISTING / RERUN_LAST
+       val repeat: Repeat,       // ONCE / DAILY(hh:mm) / WEEKDAYS / WEEKLY(days, hh:mm) / INTERVAL(minutes)
+       val enabled: Boolean,
+       val lastRunAt: Long?,
+       val lastResult: String?,
+       val missedRuns: Int,
    )
    ```
-4. **执行**：Worker 里跑一次 runAgent，结果存库 + 通知
-5. **UI**：设置 → 定时任务，列表 + 新建
+4. **执行**：闹钟触发 → 前台服务跑一次 `runAgent` → 结果存库 + 通知；失败重试 2 次
+5. **UI**（照 OpenMinis 的卡片）：
+   - 设置 → 定时任务：列表 + 新建
+   - 聊天页顶部小胶囊：倒计时到下次运行、可立即执行/跳过/取消
+   - 每个任务有详情页：参数、状态、运行历史
+6. **AI 自建任务**：给一个 `schedule_task` 工具，让 AI 按自然语言创建（OpenMinis 的 `minis-schedule`）
 
-### 限制（提前说清）
-- 休眠时任务可能延后，WorkManager 只保证「最终会跑」
-- 强杀后台后要等系统再次调度
-- 长任务必须前台服务
+### 已知道的问题
+- 国产 ROM 会杀后台：需要引导加电池白名单 + 自启动
+- 长任务必须有前台服务
+- 精确闹钟权限被拒时只能「大致准点」
 
 ### 工作量
-3-4 天。
+3-4 天（调度 + 补跑 + 卡片 + 详情页 + 工具）。
 
 ### 决策点
-- WorkManager（省心、可能延迟）还是 AlarmManager（准点、费电）？建议 WorkManager + 前台服务。
-- 失败是否通知？建议通知。
+- AlarmManager（准点）还是 WorkManager（省电、可能延迟）？建议 AlarmManager + 前台服务。
+- 要不要 `schedule_task` 工具让 AI 自己建？建议要，和你的用法很搭（比如「每天检查上游更新」）。
 
 ---
 
 ## 三、浏览器与 AI 的实时联动
 
 ### 现状
-AI 的浏览器是 headless，用户在聊天里只看到工具记录，看不到它在看什么。可见的 BrowserPage 与 AI 会话是两个实例，仅共享 Cookie。
+AI 的浏览器是 headless，你只看到工具记录。可见的 BrowserPage 与 AI 会话是两个实例，仅共享 Cookie。
 
-### 目标
-对话里能看到 AI 正在操作什么：截图缩略图、元素高亮、操作摘要。
+### 方案（OpenMinis 是「可接管的多标签」，我们做轻量版）
 
-### 方案
-**A. 截图快照（推荐）**
-- 每次 browser 工具执行后截图，缩到 300px 宽
-- 存 `files/browser_snapshots/<toolCallId>.png`
-- 工具结果带 snapshot 路径，聊天工具卡片渲染缩略图，点开放大
+**A. 截图联动（核心）**
+- 每次 `browser` 工具执行后截图，缩到 300px 宽
+- 存 `files/browser_snapshots/<toolCallId>.png`，保留最近 100 张
+- 工具结果带 `snapshot` 路径，聊天工具卡片渲染缩略图，点开放大
 
 **B. 元素高亮**
-- click/type 前注入 JS 给目标元素加 `outline: 3px solid red`，截图后再执行
-- 每次多约 200ms
+- click/type 前注入 JS：目标元素加 `outline: 3px solid #ff5722`，截图后再执行
+- 每次多约 200ms，但能看到 AI 点了哪里
 
-**C. 共享实体会话（不推荐）**
-- 让用户看到的页面就是 AI 操作的那个 WebView
-- 难点：WebView 不能同时挂在两个 Compose 树；切换丢状态
-
-### 推荐
-A + B 轻量版，不做共享实例。
+**C. 接管（OpenMinis 的「随时接管」）**
+- 工具卡片上的截图点击 → 打开 BrowserPage 并加载同一个 URL
+- 用户可以在那里继续操作（Cookie 共享，登录态通用）
+- 不做共享 WebView 实例（技术上不可能同时挂两处）
 
 ### 工作量
 2-3 天。
 
 ### 决策点
-- 截图存本地并定期清理（保留最近 100 张）？
-- 高亮要不要做？多 1 天，但调试 AI 行为很直观。
+- 缩略图存本地并定期清理？建议存，保留 100 张。
+- 高亮做不做？建议做，调试 AI 行为最直观。
 
 ---
 
 ## 四、语音对话模式
 
 ### 现状（**已实现大部分**）
-`VoiceMode.kt` + `VoiceSessionController.kt` 已有：
+`VoiceMode.kt` + `VoiceSessionController.kt`：
 - 服务端 VAD 流式 ASR（DashScope / OpenAI Realtime / 火山）
 - 回复自动 TTS，支持只读引号、去括号
 - `listenWhileReplying`：AI 说话时继续收音
 - 音频焦点、切后台停止、权限申请
 
-### 真正缺的
-1. **打断**：用户开口时立刻停 TTS（接口已有，未接 VAD 事件）
-2. **唤醒词**：本地小模型常驻（Vosk / sherpa-onnx），耗电、体积
-3. **离线兜底**：系统 SpeechRecognizer 作为 fallback
-4. **语音历史**：语音转写混在聊天里，没有单独视图
-5. **耳机按键**：MediaSession 接耳机线控
+### 缺的（对照 OpenMinis / Operit）
+| 能力 | OpenMinis | Operit | 我们 |
+|---|---|---|---|
+| 打断（开口即停 TTS） | ✅ | ✅ | 接口有，未接 VAD |
+| Send 等待识别 + 失败重试/换模型 | ✅ | — | ❌ |
+| 音量滑块 | ✅ | — | ❌ |
+| 语音修正（口误还原术语） | ✅ | — | ❌ |
+| 唤醒词 | 快捷指令 | ✅ 关键词唤醒 | ❌ |
+| 离线识别兜底 | — | ✅ 本地 STT | ❌ |
+| 耳机线控 | — | — | ❌ |
 
 ### 方案与工作量
-- 打断：0.5 天（收益最大）
-- 唤醒词：3-5 天（选型 + 常驻服务 + 省电）
-- 离线兜底：1 天
-- 耳机按键：1 天
+1. **打断**（0.5 天）：监听 ASR 的 `speech_started` → `stopSpeaking()`
+2. **Send 等待 + 重试/换模型**（1 天）：发送时等识别结果，超时可重试或切到下一个 ASR 供应商
+3. **音量滑块**（0.5 天）：TTS 播放时显示
+4. **耳机线控**（1 天）：MediaSession 接播放/暂停
+5. **离线兜底**（1 天）：系统 SpeechRecognizer 作为 fallback
+6. **唤醒词**（3-5 天）：本地小模型常驻（Vosk / sherpa-onnx），耗电明显
 
 ### 决策点
-- 唤醒词值不值得？常驻收音耗电明显，建议先做打断 + 耳机按键。
+- 唤醒词值不值得？建议先做 1-4，唤醒词看耗电接受度。
 
 ---
 
 ## 汇总排序
 
-| 功能 | 价值 | 工作量 | 建议 |
+| 功能 | 价值 | 工作量 | 参考 |
 |---|---|---|---|
-| 语音打断 | 高 | 0.5 天 | 先做 |
-| 子代理计划闸门 | 高 | 1-2 天 | 第二 |
-| 浏览器截图联动 | 中高 | 2-3 天 | 第三 |
-| 定时任务 | 中 | 3-4 天 | 第四 |
-| 唤醒词 | 中 | 3-5 天 | 可选 |
+| 语音打断 + Send 重试 | 高 | 1.5 天 | OpenMinis |
+| 子代理计划闸门 | 高 | 1-2 天 | Claude Code / Operit plan mode |
+| 浏览器截图 + 高亮 + 接管 | 中高 | 2-3 天 | OpenMinis |
+| 定时任务（卡片 + 补跑 + AI 自建） | 中 | 3-4 天 | OpenMinis |
+| 计划板 | 中 | 1-2 天 | OpenMinis |
+| 唤醒词 | 中 | 3-5 天 | Operit |
+
+建议顺序：**语音打断 → 子代理闸门 → 浏览器联动 → 定时任务 → 计划板 → 唤醒词**。
+
+---
+
+## 附：参考资料
+
+- OpenMinis 更新日志（1.14–1.16、2.0.50）：定时任务卡片、补跑、语音 Send 重试、多标签浏览器、计划板 + 文件检查点、子代理续派
+- Operit README / TEAM_ARCHITECTURE / 工作流文档：5 种触发方式、Plan-mode IPC、语音唤醒、并行工具
+- Claude Code Subagents / Plan mode：allowlist、禁止嵌套、ExitPlanMode
+- 本项目：`VoiceMode.kt`、`VoiceSessionController.kt`、`SubagentRunner.kt`、`BrowserSession.kt`
