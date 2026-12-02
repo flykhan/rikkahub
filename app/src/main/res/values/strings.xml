@@ -1236,6 +1236,8 @@
   <string name="extensions_page_workspace_desc">Manage local working directories accessible by Agent</string>
   <string name="extensions_page_env_vars">Environment variables</string>
   <string name="extensions_page_env_vars_desc">Manage shared workspace variables and output redaction</string>
+  <string name="extensions_page_browser">Browser</string>
+  <string name="extensions_page_browser_desc">Open web pages and share login state with the AI</string>
   <string name="workspace_select">Select Workspace</string>
   <string name="workspace_no_binding">No binding</string>
   <string name="workspace_manage">Manage Workspaces</string>
@@ -1411,6 +1413,8 @@
   <string name="skills_page_search_no_result">No matching skills</string>
   <string name="assistant_page_local_tools_chart_display_title">Chart Display</string>
   <string name="assistant_page_local_tools_chart_display_desc">Let the AI display line, bar, and scatter charts</string>
+  <string name="assistant_page_local_tools_browser_title">Built-in browser</string>
+  <string name="assistant_page_local_tools_browser_desc">Let the AI open pages, click, fill forms and take screenshots</string>
   <string name="chat_message_tool_chart_display">Display chart</string>
   <string name="chat_message_tool_chart_display_with_title">Display chart: %1$s</string>
   <string name="error_fast_model_not_found">Fast model not found. Please select one in settings.</string>

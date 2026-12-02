@@ -567,6 +567,10 @@ class RouteActivity : ComponentActivity() {
                                 SkillsPage()
                             }
 
+                            entry<Screen.Browser> {
+                                me.rerere.rikkahub.ui.pages.browser.BrowserPage()
+                            }
+
                             entry<Screen.Workspaces> {
                                 WorkspacePage()
                             }
@@ -816,6 +820,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object Workspaces : Screen
+
+    @Serializable
+    data object Browser : Screen
 
     @Serializable
     data class WorkspaceDetail(val id: String) : Screen
