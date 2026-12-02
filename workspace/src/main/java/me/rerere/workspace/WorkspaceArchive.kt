@@ -30,6 +30,10 @@ object WorkspaceArchive {
     const val FILE_NAME = "backup.tar.gz"
     const val IMPORT_FILE = "import.tar.gz"
 
+    /** 归档附带元数据（环境变量等）的目录与文件名，位于文件区内，随 tar 一起打包 */
+    const val META_DIR = ".rikkahub-meta"
+    const val META_FILE = "env.json"
+
     /**
      * 导出命令。归档里的路径就是 `etc/...`、`root/...`、`workspace/...`，
      * 导入时 `tar xzf -C /` 一次还原，不需要改路径。

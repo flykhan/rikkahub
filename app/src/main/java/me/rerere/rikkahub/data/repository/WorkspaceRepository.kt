@@ -20,6 +20,7 @@ import me.rerere.rikkahub.data.model.SshJumpHostDraft
 import me.rerere.rikkahub.data.model.SshJumpHostSettings
 import me.rerere.rikkahub.data.model.SshWorkspaceDraft
 import me.rerere.rikkahub.data.model.SshWorkspaceSettings
+import me.rerere.rikkahub.data.model.WorkspaceArchiveMeta
 import me.rerere.rikkahub.data.model.WorkspaceStorageMount
 import me.rerere.rikkahub.data.model.normalizeStorageMountPath
 import me.rerere.rikkahub.utils.JsonInstant
@@ -406,6 +407,22 @@ class WorkspaceRepository(
         )
         val expectedBytes = (estimateArchiveSourceBytes(workspace, mode) * 0.4f).coerceAtLeast(1_048_576f)
 
+        // 环境变量存在设置里，不在 rootfs 中；导出前写成 meta 文件随包一起打进去，导出后删掉
+        val metaDir = File(manager.filesDir(workspace.root), WorkspaceArchive.META_DIR)
+        runCatching {
+            metaDir.mkdirs()
+            val settings = settingsStore.settingsFlow.value
+            File(metaDir, WorkspaceArchive.META_FILE).writeText(
+                JsonInstant.encodeToString(
+                    WorkspaceArchiveMeta(
+                        envVars = settings.workspaceEnvVars,
+                        envPrivacyMode = settings.workspaceEnvPrivacyMode,
+                    )
+                )
+            )
+        }
+
+        try {
         coroutineScope {
             val poll = launch {
                 while (isActive) {
@@ -427,6 +444,26 @@ class WorkspaceRepository(
             if (result.succeeded) onProgress(1f)
             result
         }
+        } finally {
+            metaDir.deleteRecursively()
+        }
+    }
+
+    /** 从归档里读回环境变量等元数据，读到就应用到设置并清掉文件 */
+    private suspend fun restoreArchiveMeta(root: String) {
+        val metaFile = File(File(manager.filesDir(root), WorkspaceArchive.META_DIR), WorkspaceArchive.META_FILE)
+        if (!metaFile.isFile) return
+        runCatching {
+            val meta = JsonInstant.decodeFromString<WorkspaceArchiveMeta>(metaFile.readText())
+            settingsStore.update {
+                it.copy(
+                    workspaceEnvVars = meta.envVars,
+                    workspaceEnvPrivacyMode = meta.envPrivacyMode,
+                )
+            }
+        }
+        metaFile.delete()
+        metaFile.parentFile?.delete()
     }
 
     /** 估算归档源数据的原始大小，用于换算进度 */
@@ -464,11 +501,15 @@ class WorkspaceRepository(
         input.use { source ->
             target.outputStream().use { sink -> source.copyTo(sink) }
         }
-        manager.importArchive(
+        val result = manager.importArchive(
             root = workspace.root,
             shellCompatibilityMode = workspace.shellCompatibilityMode,
             extraMounts = workspace.extraBindMounts(),
         )
+        if (result.exitCode == 0) {
+            restoreArchiveMeta(workspace.root)
+        }
+        result
     }
 
     /** 在后台启动命令并立即返回, 进程的生命周期由调用方管理 */
