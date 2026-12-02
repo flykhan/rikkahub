@@ -1,5 +1,10 @@
 package me.rerere.rikkahub.ui.pages.browser
 
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.webkit.URLUtil
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,24 +52,30 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowTurnBackward
-import me.rerere.hugeicons.stroke.BookOpen01
+import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Clock01
 import me.rerere.hugeicons.stroke.CloudDownload
 import me.rerere.hugeicons.stroke.Earth
 import me.rerere.hugeicons.stroke.MagicWand01
-import me.rerere.hugeicons.stroke.PlusSign
+import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Settings03
+import me.rerere.rikkahub.data.browser.BrowserBookmark
+import me.rerere.rikkahub.data.browser.BrowserBookmarks
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.ui.toast.ToastType
 import me.rerere.ui.webview.WebView
 import me.rerere.ui.webview.rememberWebViewState
 
+private data class BrowserTab(
+    val url: String = "about:blank",
+    val title: String = "新标签页",
+)
+
 /**
  * 内置浏览器。布局参考 Kelivo：
- * 未打开页面时是「大标题 + 收藏 + 地址框」的首页，底部固定一条圆形地址栏工具条，
+ * 未打开页面时是大标题首页（收藏 + 最近访问），底部固定地址栏工具条，
  * 更多菜单里放标签页、历史、下载、让 AI 处理此页、关闭。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,11 +85,17 @@ fun BrowserPage() {
     val navController = LocalNavController.current
     val toaster = LocalToaster.current
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val bookmarks = remember { BrowserBookmarks(context) }
+    var bookmarkList by remember { mutableStateOf(bookmarks.load()) }
 
     var address by remember { mutableStateOf("") }
     var hasPage by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
     val history = remember { mutableStateListOf<String>() }
+    val tabs = remember { mutableStateListOf(BrowserTab()) }
+    var currentTab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(state.currentUrl) {
         val url = state.currentUrl
@@ -83,6 +103,14 @@ fun BrowserPage() {
             address = url
             hasPage = true
             if (history.lastOrNull() != url) history.add(url)
+            tabs[currentTab] = tabs[currentTab].copy(url = url, title = state.pageTitle ?: url)
+        }
+    }
+
+    LaunchedEffect(state.pageTitle) {
+        val title = state.pageTitle
+        if (!title.isNullOrBlank() && hasPage) {
+            tabs[currentTab] = tabs[currentTab].copy(title = title)
         }
     }
 
@@ -91,6 +119,39 @@ fun BrowserPage() {
         state.loadUrl(url)
         address = url
         hasPage = true
+    }
+
+    fun newTab() {
+        tabs.add(BrowserTab())
+        currentTab = tabs.lastIndex
+        state.loadUrl("about:blank")
+        hasPage = false
+        address = ""
+    }
+
+    fun switchTab(index: Int) {
+        if (index == currentTab) return
+        currentTab = index
+        val tab = tabs[index]
+        if (tab.url == "about:blank") {
+            state.loadUrl("about:blank")
+            hasPage = false
+            address = ""
+        } else {
+            open(tab.url)
+        }
+    }
+
+    fun closeTab(index: Int) {
+        if (tabs.size <= 1) {
+            newTab()
+            tabs.removeAt(0)
+            currentTab = 0
+            return
+        }
+        tabs.removeAt(index)
+        currentTab = currentTab.coerceAtMost(tabs.lastIndex)
+        switchTab(currentTab)
     }
 
     Scaffold(
@@ -156,11 +217,35 @@ fun BrowserPage() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
+                        onCreated = { webView ->
+                            webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                                runCatching {
+                                    val request = DownloadManager.Request(Uri.parse(url)).apply {
+                                        setMimeType(mimeType)
+                                        addRequestHeader("User-Agent", userAgent)
+                                        setNotificationVisibility(
+                                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                                        )
+                                        setDestinationInExternalPublicDir(
+                                            Environment.DIRECTORY_DOWNLOADS,
+                                            URLUtil.guessFileName(url, contentDisposition, mimeType),
+                                        )
+                                    }
+                                    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                    manager.enqueue(request)
+                                }.onSuccess {
+                                    toaster.show("已加入下载队列", type = ToastType.Success)
+                                }.onFailure {
+                                    toaster.show("下载失败：${it.message}", type = ToastType.Error)
+                                }
+                            }
+                        },
                     )
                 }
             } else {
                 BrowserHome(
                     history = history,
+                    bookmarks = bookmarkList,
                     onOpen = { open(it) },
                 )
             }
@@ -170,11 +255,15 @@ fun BrowserPage() {
     if (showMenu) {
         ModalBottomSheet(onDismissRequest = { showMenu = false }) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                BrowserMenuItem("新建标签页", HugeIcons.PlusSign) {
+                BrowserMenuItem("新建标签页", HugeIcons.Add01, supporting = "当前 ${tabs.size} 个") {
                     showMenu = false
-                    state.loadUrl("about:blank")
-                    hasPage = false
-                    address = ""
+                    newTab()
+                }
+                if (tabs.size > 1) {
+                    BrowserMenuItem("标签页列表", HugeIcons.Book03) {
+                        showMenu = false
+                        toaster.show("标签页：" + tabs.joinToString(" / ") { it.title.take(12) })
+                    }
                 }
                 BrowserMenuItem(
                     "历史记录",
@@ -185,13 +274,31 @@ fun BrowserPage() {
                     if (history.isEmpty()) {
                         toaster.show("还没有访问记录")
                     } else {
-                        // 直接回到最近一条记录
                         open(history.last())
                     }
                 }
-                BrowserMenuItem("下载", HugeIcons.CloudDownload, supporting = "暂不支持网页下载") {
+                BrowserMenuItem("书签", HugeIcons.Book03, supporting = "${bookmarkList.size} 条") {
                     showMenu = false
-                    toaster.show("暂不支持网页下载", type = ToastType.Warning)
+                    showBookmarks = true
+                }
+                BrowserMenuItem(
+                    if (bookmarkList.any { it.url == address }) "移除书签" else "添加书签",
+                    HugeIcons.Book03,
+                ) {
+                    showMenu = false
+                    if (address.isBlank()) {
+                        toaster.show("先打开一个页面", type = ToastType.Warning)
+                    } else if (bookmarkList.any { it.url == address }) {
+                        bookmarkList = bookmarks.remove(address)
+                        toaster.show("已移除书签")
+                    } else {
+                        bookmarkList = bookmarks.add(BrowserBookmark(url = address, title = tabs[currentTab].title))
+                        toaster.show("已添加书签", type = ToastType.Success)
+                    }
+                }
+                BrowserMenuItem("下载", HugeIcons.CloudDownload, supporting = "走系统下载管理器") {
+                    showMenu = false
+                    toaster.show("点页面里的下载链接会交给系统下载")
                 }
                 BrowserMenuItem("让 AI 处理此页", HugeIcons.MagicWand01) {
                     showMenu = false
@@ -214,11 +321,61 @@ fun BrowserPage() {
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     BrowserMenuFooter(
-                        icon = HugeIcons.BookOpen01,
-                        label = "标签页 (${if (hasPage) 1 else 0})",
+                        icon = HugeIcons.Book03,
+                        label = "标签页 (${tabs.size})",
+                        onClick = { showMenu = false; newTab() },
                     )
-                    BrowserMenuFooter(icon = HugeIcons.BookOpen01, label = "书签")
-                    BrowserMenuFooter(icon = HugeIcons.Settings03, label = "浏览器设置")
+                    BrowserMenuFooter(
+                        icon = HugeIcons.Book03,
+                        label = "书签 (${bookmarkList.size})",
+                        onClick = { showMenu = false; showBookmarks = true },
+                    )
+                    BrowserMenuFooter(
+                        icon = HugeIcons.Settings03,
+                        label = "浏览器设置",
+                        onClick = { showMenu = false; toaster.show("浏览器设置暂未开放") },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showBookmarks) {
+        ModalBottomSheet(onDismissRequest = { showBookmarks = false }) {
+            LazyColumn(modifier = Modifier.padding(bottom = 24.dp)) {
+                if (bookmarkList.isEmpty()) {
+                    item {
+                        Text(
+                            text = "还没有书签",
+                            modifier = Modifier.padding(24.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(bookmarkList, key = { it.url }) { bookmark ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showBookmarks = false
+                                open(bookmark.url)
+                            }
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(bookmark.title.ifBlank { bookmark.url }, maxLines = 1)
+                            Text(
+                                text = bookmark.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        IconButton(onClick = { bookmarkList = bookmarks.remove(bookmark.url) }) {
+                            Icon(HugeIcons.Cancel01, contentDescription = "移除")
+                        }
+                    }
                 }
             }
         }
@@ -228,6 +385,7 @@ fun BrowserPage() {
 @Composable
 private fun BrowserHome(
     history: List<String>,
+    bookmarks: List<BrowserBookmark>,
     onOpen: (String) -> Unit,
 ) {
     Column(
@@ -244,7 +402,7 @@ private fun BrowserHome(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "个人收藏",
+            text = if (bookmarks.isEmpty()) "个人收藏" else "个人收藏（${bookmarks.size}）",
             style = MaterialTheme.typography.titleMedium,
         )
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -254,16 +412,39 @@ private fun BrowserHome(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = HugeIcons.BookOpen01,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "收藏的网站会显示在这里。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (bookmarks.isEmpty()) {
+                    Icon(
+                        imageVector = HugeIcons.Book03,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "收藏的网站会显示在这里。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    bookmarks.take(4).forEach { bookmark ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpen(bookmark.url) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Earth,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = bookmark.title.ifBlank { bookmark.url },
+                                modifier = Modifier.padding(start = 12.dp),
+                                maxLines = 1,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
                 TextButton(onClick = { onOpen("") }) {
                     Text("搜索或输入网址")
                 }
@@ -324,8 +505,12 @@ private fun BrowserMenuItem(
 private fun BrowserMenuFooter(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    onClick: () -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
         Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
         Text(label, style = MaterialTheme.typography.labelSmall)
     }
