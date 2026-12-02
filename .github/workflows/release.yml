@@ -79,15 +79,26 @@ jobs:
             echo ""
             echo "### 安装"
             echo ""
-            echo "- 下载 \`app-github-arm64-v8a-release.apk\`（小米 13 等 arm64 设备）"
+            echo "- 下载 \`RikkaHubPlus-<版本>-arm64-v8a.apk\`（小米 13 等 arm64 设备）"
             echo "- 与旧版同签名，可直接覆盖安装；与原版 RikkaHub 包名不同，可同时存在"
             echo "- Obtainium 添加 \`https://github.com/flykhan/rikkahub\` 自动更新"
           } > release-notes.md
           cat release-notes.md
 
+      - name: Rename APKs
+        run: |
+          mkdir -p artifacts
+          VERSION="${GITHUB_REF_NAME#v}"
+          for f in app/build/outputs/apk/github/release/*.apk; do
+            base=$(basename "$f" .apk)
+            abi=$(echo "$base" | sed -E 's/^app-github-(.*)-release$/\1/')
+            cp "$f" "artifacts/RikkaHubPlus-${VERSION}-${abi}.apk"
+          done
+          ls -l artifacts
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/github/release/*.apk
+          files: artifacts/*.apk
           prerelease: false
           body_path: release-notes.md
