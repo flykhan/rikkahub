@@ -12,6 +12,11 @@ class WorkspaceManager(
     private val config: WorkspaceConfig = WorkspaceConfig(),
     private val shellRunner: WorkspaceShellRunner = HostShellRunner(),
     private val bindMounts: List<WorkspaceBindMount> = emptyList(),
+    /**
+     * 全局环境变量，每次执行时现取，保证设置里改完下一条命令就能读到；
+     * 不放进构造参数是为了让 :workspace 模块不依赖 App 的设置层。
+     */
+    private val envVarsProvider: () -> List<ShellEnvVar> = { emptyList() },
 ) {
     private val fileSystem = WorkspaceFileSystem(config)
 
@@ -285,6 +290,7 @@ class WorkspaceManager(
             stdin = stdin,
             bindMounts = mountsOf(extraMounts),
             shellCompatibilityMode = shellCompatibilityMode,
+            envVars = envVarsProvider(),
         )
     }
 
@@ -308,6 +314,7 @@ class WorkspaceManager(
                 tempDir = tempDir(root),
                 bindMounts = mountsOf(extraMounts),
                 shellCompatibilityMode = shellCompatibilityMode,
+                envVars = envVarsProvider(),
             )
         )
     }

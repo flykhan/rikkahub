@@ -18,6 +18,7 @@ import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
 import me.rerere.rikkahub.data.model.QuickMessage
 import me.rerere.rikkahub.data.model.Tag
+import me.rerere.rikkahub.data.model.WorkspaceEnvVar
 import me.rerere.rikkahub.data.sync.s3.S3Config
 import me.rerere.rikkahub.ui.theme.CustomTheme
 import me.rerere.rikkahub.ui.theme.PresetThemes
@@ -86,6 +87,10 @@ data class Settings(
     val webServerLocalhostOnly: Boolean = false,
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val sponsorAlertDismissedAt: Int = 0,
+    /** 工作区全局环境变量，所有工作区共用；与 apiKey 同样以明文随设置导出 */
+    val workspaceEnvVars: List<WorkspaceEnvVar> = emptyList(),
+    /** 隐私模式：工具输出回给模型前，把命中的变量值替换成 [REDACTED] */
+    val workspaceEnvPrivacyMode: Boolean = true,
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储

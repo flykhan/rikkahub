@@ -1142,6 +1142,20 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_workspace_desc">绑定后，Agent 可以使用此工作区的文件和沙盒功能</string>
   <string name="assistant_page_workspace_unbound">未绑定</string>
   <string name="workspace_page_title">工作区</string>
+  <string name="workspace_env_title">环境变量</string>
+  <string name="workspace_env_privacy_title">隐私模式</string>
+  <string name="workspace_env_privacy_desc">命令仍能使用真实值。工作区工具输出发给模型前，匹配到的至少 5 个字符的变量值会替换为 [REDACTED]，本地日志保留原文。较短的值不做遮蔽，以免误替换常见开关和数字。</string>
+  <string name="workspace_env_list_title">环境变量</string>
+  <string name="workspace_env_empty">还没有环境变量。可以添加工具需要的 API 密钥等配置。</string>
+  <string name="workspace_env_add">添加变量</string>
+  <string name="workspace_env_edit">编辑变量</string>
+  <string name="workspace_env_field_name">变量名</string>
+  <string name="workspace_env_field_value">值</string>
+  <string name="workspace_env_field_note">备注（可选）</string>
+  <string name="workspace_env_save">保存</string>
+  <string name="workspace_env_cancel">取消</string>
+  <string name="workspace_env_hint">所有工作区共用。修改会用于新的 Agent 命令和应用内终端会话，已有终端需重新打开。外部系统终端使用其自身的环境变量。</string>
+
   <string name="workspace_page_create">创建工作区</string>
   <string name="workspace_page_rename">重命名工作区</string>
   <string name="workspace_page_delete">删除工作区</string>

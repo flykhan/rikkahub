@@ -2,6 +2,7 @@ package me.rerere.rikkahub.di
 
 import android.content.Context
 import me.rerere.rikkahub.data.files.ChatDraftStore
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -16,6 +17,7 @@ import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.sync.importer.DeepSeekMigrator
 import me.rerere.workspace.ProotShellRunner
+import me.rerere.workspace.ShellEnvVar
 import me.rerere.workspace.RootfsInstaller
 import me.rerere.workspace.WorkspaceBindMount
 import me.rerere.workspace.WorkspaceManager
@@ -59,6 +61,8 @@ val repositoryModule = module {
 
     single {
         val context: Context = get()
+        // 环境变量是全局一套，执行时现取设置里的最新值
+        val settingsStore: SettingsStore = get()
         WorkspaceManager(
             baseDir = File(context.filesDir, "workspaces"),
             shellRunner = ProotShellRunner(
@@ -84,6 +88,11 @@ val repositoryModule = module {
                     target = "/upload",
                 ),
             ),
+            envVarsProvider = {
+                settingsStore.settingsFlow.value.workspaceEnvVars.map {
+                    ShellEnvVar(name = it.name, value = it.value)
+                }
+            },
         )
     }
 

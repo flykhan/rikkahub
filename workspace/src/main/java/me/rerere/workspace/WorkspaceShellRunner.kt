@@ -22,6 +22,8 @@ data class WorkspaceTerminalContext(
     val tempDir: File,
     val bindMounts: List<WorkspaceBindMount> = emptyList(),
     val shellCompatibilityMode: Boolean = false,
+    /** 应用设置里配置的全局环境变量，本次启动生效 */
+    val envVars: List<ShellEnvVar> = emptyList(),
 )
 
 /** 交给终端模拟器拉起的本地进程 */
@@ -44,6 +46,8 @@ data class WorkspaceShellContext(
     val stdin: ByteArray? = null,
     val bindMounts: List<WorkspaceBindMount> = emptyList(),
     val shellCompatibilityMode: Boolean = false,
+    /** 应用设置里配置的全局环境变量，本次执行生效 */
+    val envVars: List<ShellEnvVar> = emptyList(),
 )
 
 class HostShellRunner : WorkspaceShellRunner {

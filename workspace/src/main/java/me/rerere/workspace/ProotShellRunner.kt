@@ -83,6 +83,8 @@ class ProotShellRunner(
         val shell = WorkspaceManager.rootfsShell(context.linuxDir)
         val args = prootArgs(context.linuxDir, context.filesDir, WORKSPACE_DIR, context.bindMounts)
         args += ROOTFS_ENV
+        // 应用设置里的全局环境变量，排在 env -i 之后、shell 之前
+        args += context.envVars.toEnvArguments()
         args += listOf(
             "USER=root",
             "SHELL=$shell",
@@ -114,6 +116,7 @@ class ProotShellRunner(
         val command = mutableListOf(File(nativeLibraryDir, PROOT_EXEC).absolutePath)
         command += prootArgs(context.linuxDir, context.filesDir, context.prootCwd(), context.bindMounts)
         command += ROOTFS_ENV
+        command += context.envVars.toEnvArguments()
         command += listOf(
             // 非交互执行约定, 抑制各类 CLI 的交互行为 (确认提示/分页器/颜色转义)
             "CI=true",

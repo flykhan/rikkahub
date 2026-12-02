@@ -1159,6 +1159,20 @@
   <string name="assistant_page_workspace_desc">After binding, the Agent can use this workspace\'s files and sandbox capabilities</string>
   <string name="assistant_page_workspace_unbound">Not bound</string>
   <string name="workspace_page_title">Workspace</string>
+  <string name="workspace_env_title">Environment variables</string>
+  <string name="workspace_env_privacy_title">Privacy mode</string>
+  <string name="workspace_env_privacy_desc">Commands still get the real values. Before tool output is sent to the model, matched values of at least 5 characters are replaced with [REDACTED]. Local logs keep the original text.</string>
+  <string name="workspace_env_list_title">Variables</string>
+  <string name="workspace_env_empty">No variables yet. Add API keys and other values that tools need.</string>
+  <string name="workspace_env_add">Add variable</string>
+  <string name="workspace_env_edit">Edit variable</string>
+  <string name="workspace_env_field_name">Name</string>
+  <string name="workspace_env_field_value">Value</string>
+  <string name="workspace_env_field_note">Note (optional)</string>
+  <string name="workspace_env_save">Save</string>
+  <string name="workspace_env_cancel">Cancel</string>
+  <string name="workspace_env_hint">Shared by all workspaces. Changes apply to new Agent commands and new in-app terminal sessions; reopen existing terminals. External system terminals use their own environment.</string>
+
   <string name="workspace_page_create">Create Workspace</string>
   <string name="workspace_page_rename">Rename Workspace</string>
   <string name="workspace_page_delete">Delete Workspace</string>
