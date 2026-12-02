@@ -1,13 +1,14 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <resources>
   <string name="about_page_github">Github</string>
+  <string name="about_page_github_flykhan">Github (flykhan)</string>
   <string name="about_page_license">License</string>
   <string name="about_page_system">System</string>
   <string name="about_page_title">About</string>
   <string name="about_page_version">Version</string>
   <string name="about_page_website">Website</string>
   <string name="add">Add</string>
-  <string name="app_name">RikkaHub</string>
+  <string name="app_name">RikkaHub+</string>
   <string name="asr_button_content_description">Speech Recognition</string>
   <string name="asr_button_stop">Stop</string>
   <string name="assistant_detail_basic_desc">Configure name, avatar, model, and parameters</string>
@@ -168,6 +169,7 @@
   <string name="backup_page_export_desc">Export app data to a file</string>
   <string name="backup_page_exporting">Exporting...</string>
   <string name="backup_page_files">Files</string>
+  <string name="backup_page_env_vars">Environment variables</string>
   <string name="backup_page_import_chatbox_desc">Import ChatBox provider configurations and full chat history</string>
   <string name="backup_page_import_cherry_studio_desc">Import Cherry Studio provider configurations</string>
   <string name="backup_page_import_desc">Import local backup file</string>
@@ -1159,6 +1161,20 @@
   <string name="assistant_page_workspace_desc">After binding, the Agent can use this workspace\'s files and sandbox capabilities</string>
   <string name="assistant_page_workspace_unbound">Not bound</string>
   <string name="workspace_page_title">Workspace</string>
+  <string name="workspace_env_title">Environment variables</string>
+  <string name="workspace_env_privacy_title">Privacy mode</string>
+  <string name="workspace_env_privacy_desc">Commands still get the real values. Before tool output is sent to the model, matched values of at least 5 characters are replaced with [REDACTED]. Local logs keep the original text.</string>
+  <string name="workspace_env_list_title">Variables</string>
+  <string name="workspace_env_empty">No variables yet. Add API keys and other values that tools need.</string>
+  <string name="workspace_env_add">Add variable</string>
+  <string name="workspace_env_edit">Edit variable</string>
+  <string name="workspace_env_field_name">Name</string>
+  <string name="workspace_env_field_value">Value</string>
+  <string name="workspace_env_field_note">Note (optional)</string>
+  <string name="workspace_env_save">Save</string>
+  <string name="workspace_env_cancel">Cancel</string>
+  <string name="workspace_env_hint">Shared by all workspaces. Changes apply to new Agent commands and new in-app terminal sessions; reopen existing terminals. External system terminals use their own environment.</string>
+
   <string name="workspace_page_create">Create Workspace</string>
   <string name="workspace_page_rename">Rename Workspace</string>
   <string name="workspace_page_delete">Delete Workspace</string>
@@ -1218,6 +1234,10 @@
   <string name="workspace_terminal_no_tabs">No open terminal tabs</string>
   <string name="extensions_page_workspace">Workspace</string>
   <string name="extensions_page_workspace_desc">Manage local working directories accessible by Agent</string>
+  <string name="extensions_page_env_vars">Environment variables</string>
+  <string name="extensions_page_env_vars_desc">Manage shared workspace variables and output redaction</string>
+  <string name="extensions_page_browser">Browser</string>
+  <string name="extensions_page_browser_desc">Open web pages and share login state with the AI</string>
   <string name="workspace_select">Select Workspace</string>
   <string name="workspace_no_binding">No binding</string>
   <string name="workspace_manage">Manage Workspaces</string>
@@ -1231,6 +1251,27 @@
   <string name="common_confirm">OK</string>
   <string name="common_install">Install</string>
   <string name="common_cancel">Cancel</string>
+  <string name="workspace_archive_title">Workspace archive</string>
+  <string name="workspace_archive_export">Export workspace</string>
+  <string name="workspace_archive_export_desc">Bundle /workspace and rootfs user data into a .tar.gz</string>
+  <string name="workspace_archive_import">Import archive</string>
+  <string name="workspace_archive_import_desc">Restore this workspace from a .tar.gz</string>
+  <string name="workspace_archive_busy">Working…</string>
+  <string name="workspace_archive_exporting">Exporting…</string>
+  <string name="workspace_archive_importing">Importing…</string>
+  <string name="workspace_archive_packing">Packing %1$d%%</string>
+  <string name="workspace_archive_packing_unknown">Packing…</string>
+  <string name="workspace_archive_unpacking">Extracting…</string>
+  <string name="workspace_archive_mode_full">Full backup</string>
+  <string name="workspace_archive_mode_full_desc">Files + rootfs user data (etc, root, home, usr/local, opt)</string>
+  <string name="workspace_archive_mode_minimal">Files only</string>
+  <string name="workspace_archive_mode_minimal_desc">Only /workspace, smallest size</string>
+  <string name="workspace_archive_mode_private">Private backup</string>
+  <string name="workspace_archive_mode_private_desc">Full backup minus SSH keys, history and .rikka.env</string>
+  <string name="workspace_archive_import_confirm_title">Overwrite this workspace?</string>
+  <string name="workspace_archive_import_confirm_desc">The archive is extracted over the current workspace. Files with the same name will be replaced and this cannot be undone.</string>
+  <string name="workspace_archive_done">Done</string>
+  <string name="workspace_archive_failed">Failed</string>
   <string name="common_save">Save</string>
   <string name="common_delete">Delete</string>
   <string name="common_delete_confirm_message">Are you sure you want to delete "%s"? This action cannot be undone.</string>
@@ -1372,6 +1413,8 @@
   <string name="skills_page_search_no_result">No matching skills</string>
   <string name="assistant_page_local_tools_chart_display_title">Chart Display</string>
   <string name="assistant_page_local_tools_chart_display_desc">Let the AI display line, bar, and scatter charts</string>
+  <string name="assistant_page_local_tools_browser_title">Built-in browser</string>
+  <string name="assistant_page_local_tools_browser_desc">Let the AI open pages, click, fill forms and take screenshots</string>
   <string name="chat_message_tool_chart_display">Display chart</string>
   <string name="chat_message_tool_chart_display_with_title">Display chart: %1$s</string>
   <string name="error_fast_model_not_found">Fast model not found. Please select one in settings.</string>

@@ -22,6 +22,7 @@ import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.workspace.RootfsInstallProgress
 import me.rerere.workspace.RootfsInstallStage
+import me.rerere.workspace.WorkspaceArchiveMode
 import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceLayout
@@ -49,6 +50,61 @@ class WorkspaceDetailVM(
 
     fun dismissExportResult() {
         _state.update { it.copy(exportResult = null) }
+    }
+
+    /** 导出工作区归档；成功后把临时文件交给调用方保存 */
+    fun exportArchive(mode: WorkspaceArchiveMode, onReady: (File) -> Unit) {
+        if (state.value.archiveBusy) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(archiveBusy = true, archiveJob = WorkspaceArchiveJob.EXPORT, archiveProgress = 0f, archiveError = null)
+            }
+            runCatching {
+                repository.exportArchive(id, mode) { progress ->
+                    _state.update { it.copy(archiveProgress = progress) }
+                }
+            }
+                .onSuccess { result ->
+                    val archive = result.archive
+                    if (result.succeeded && archive != null) {
+                        onReady(archive)
+                    } else {
+                        _state.update {
+                            it.copy(archiveError = result.stderr.takeIf { text -> text.isNotBlank() } ?: "导出失败")
+                        }
+                    }
+                }
+                .onFailure { error ->
+                    if (error !is CancellationException) {
+                        _state.update { it.copy(archiveError = error.message ?: "导出失败") }
+                    }
+                }
+            _state.update { it.copy(archiveBusy = false, archiveJob = null, archiveProgress = null) }
+        }
+    }
+
+    /** 导入工作区归档；归档内容由调用方以流的形式传入 */
+    fun importArchive(input: InputStream, onDone: (Boolean) -> Unit) {
+        if (state.value.archiveBusy) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(archiveBusy = true, archiveJob = WorkspaceArchiveJob.IMPORT, archiveProgress = null, archiveError = null)
+            }
+            var success = false
+            runCatching { repository.importArchive(id, input) }
+                .onSuccess { success = it.exitCode == 0 }
+                .onFailure { error ->
+                    if (error !is CancellationException) {
+                        _state.update { it.copy(archiveError = error.message ?: "导入失败") }
+                    }
+                }
+            _state.update { it.copy(archiveBusy = false, archiveJob = null, archiveProgress = null) }
+            onDone(success)
+        }
+    }
+
+    fun dismissArchiveError() {
+        _state.update { it.copy(archiveError = null) }
     }
 
     fun exportFilesToDirectory(treeUri: Uri?, resolver: ContentResolver) {
@@ -403,7 +459,15 @@ data class WorkspaceDetailState(
     val exportCompleted: Int = 0,
     val exportTotal: Int = 0,
     val exportResult: String? = null,
+    val archiveBusy: Boolean = false,
+    val archiveJob: WorkspaceArchiveJob? = null,
+    /** 导出进度 0..1；导入为 null（tar 解包拿不到进度，显示不确定进度条） */
+    val archiveProgress: Float? = null,
+    val archiveError: String? = null,
 )
+
+/** 正在进行的归档操作类型，用于区分「导出中」和「导入中」 */
+enum class WorkspaceArchiveJob { EXPORT, IMPORT }
 
 data class WorkspaceTerminalState(
     val input: String = "",

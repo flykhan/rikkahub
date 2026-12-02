@@ -2,6 +2,10 @@ package me.rerere.rikkahub.data.repository
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,7 +28,12 @@ import me.rerere.workspace.RootfsInstallProgress
 import me.rerere.workspace.RootfsInstaller
 import me.rerere.workspace.WorkspaceBackend
 import me.rerere.workspace.WorkspaceBackgroundCommand
+import me.rerere.workspace.WorkspaceArchiveMode
+import me.rerere.workspace.WorkspaceArchiveResult
 import me.rerere.workspace.WorkspaceCommandResult
+import me.rerere.workspace.exportArchive
+import me.rerere.workspace.importArchive
+import me.rerere.workspace.WorkspaceArchive
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceLayout
 import me.rerere.workspace.WorkspaceManager
@@ -376,6 +385,90 @@ class WorkspaceRepository(
         return runInterruptible(Dispatchers.IO) {
             backendOf(workspace).executeCommand(command, cwd, timeoutMillis, stdin)
         }
+    }
+
+    /**
+     * 导出本地工作区归档。SSH 工作区没有 rootfs 目录，不支持。
+     * 生成的文件在文件区的 .rikkahub-archive/ 下，调用方负责导出后清理。
+     */
+    suspend fun exportArchive(
+        id: String,
+        mode: WorkspaceArchiveMode,
+        onProgress: (Float) -> Unit = {},
+    ): WorkspaceArchiveResult = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh()) { "SSH workspace does not support archive export" }
+
+        // 归档输出文件持续变大，用它估算进度；压缩比按 0.4 估计，封顶 95%，完成时补到 100%
+        val archiveFile = File(
+            manager.filesDir(workspace.root),
+            "${WorkspaceArchive.DIR_NAME}/${WorkspaceArchive.FILE_NAME}",
+        )
+        val expectedBytes = (estimateArchiveSourceBytes(workspace, mode) * 0.4f).coerceAtLeast(1_048_576f)
+
+        coroutineScope {
+            val poll = launch {
+                while (isActive) {
+                    val size = runCatching { archiveFile.length() }.getOrDefault(0L)
+                    onProgress((size / expectedBytes).coerceIn(0f, 0.95f))
+                    delay(300)
+                }
+            }
+            val result = try {
+                manager.exportArchive(
+                    root = workspace.root,
+                    mode = mode,
+                    shellCompatibilityMode = workspace.shellCompatibilityMode,
+                    extraMounts = workspace.extraBindMounts(),
+                )
+            } finally {
+                poll.cancel()
+            }
+            if (result.succeeded) onProgress(1f)
+            result
+        }
+    }
+
+    /** 估算归档源数据的原始大小，用于换算进度 */
+    private suspend fun estimateArchiveSourceBytes(
+        workspace: WorkspaceEntity,
+        mode: WorkspaceArchiveMode,
+    ): Long {
+        val sources = if (mode == WorkspaceArchiveMode.MINIMAL) {
+            "/workspace"
+        } else {
+            "/workspace /etc /root /home /usr/local /opt"
+        }
+        val result = manager.executeCommand(
+            root = workspace.root,
+            command = "du -sb $sources 2>/dev/null | awk '{s+=\$1} END {print s}'",
+            timeoutMillis = 60_000L,
+            shellCompatibilityMode = workspace.shellCompatibilityMode,
+            extraMounts = workspace.extraBindMounts(),
+        )
+        return result.stdout.trim().toLongOrNull() ?: 0L
+    }
+
+    /**
+     * 导入工作区归档：调用方先把归档内容通过 [input] 传进来，落到文件区后交给 rootfs 里的 tar 解包。
+     * 只支持本地工作区。
+     */
+    suspend fun importArchive(
+        id: String,
+        input: InputStream,
+    ): WorkspaceArchiveResult = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh()) { "SSH workspace does not support archive import" }
+        val dir = File(manager.filesDir(workspace.root), WorkspaceArchive.DIR_NAME).apply { mkdirs() }
+        val target = File(dir, WorkspaceArchive.IMPORT_FILE)
+        input.use { source ->
+            target.outputStream().use { sink -> source.copyTo(sink) }
+        }
+        manager.importArchive(
+            root = workspace.root,
+            shellCompatibilityMode = workspace.shellCompatibilityMode,
+            extraMounts = workspace.extraBindMounts(),
+        )
     }
 
     /** 在后台启动命令并立即返回, 进程的生命周期由调用方管理 */

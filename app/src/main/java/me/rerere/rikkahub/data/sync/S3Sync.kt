@@ -97,6 +97,7 @@ class S3Sync(
     suspend fun prepareBackupFile(config: S3Config): File = backupManager.createBackup(
         includeDatabase = S3Config.BackupItem.DATABASE in config.items,
         includeFiles = S3Config.BackupItem.FILES in config.items,
+        includeEnv = S3Config.BackupItem.ENV in config.items,
     )
 
     private suspend fun restoreFromBackupFile(backupFile: File, config: S3Config) = backupManager.stageRestore(

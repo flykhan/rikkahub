@@ -100,6 +100,7 @@ import me.rerere.rikkahub.ui.pages.memory.MemoryFilePage
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillsPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspacePage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceDetailPage
+import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceEnvVarsPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceFileEditorPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalPage
@@ -147,8 +148,8 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
 private const val TAG = "RouteActivity"
-private const val ACTION_TRANSLATE = "me.rerere.rikkahub.action.TRANSLATE"
-private const val ACTION_MEDIA_CREATION = "me.rerere.rikkahub.action.MEDIA_CREATION"
+private const val ACTION_TRANSLATE = "com.flykhan.rikkahub.action.TRANSLATE"
+private const val ACTION_MEDIA_CREATION = "com.flykhan.rikkahub.action.MEDIA_CREATION"
 private const val EXTRA_CONVERSATION_ID = "conversationId"
 
 /** 打开指定会话的聊天页 */
@@ -566,12 +567,20 @@ class RouteActivity : ComponentActivity() {
                                 SkillsPage()
                             }
 
+                            entry<Screen.Browser> {
+                                me.rerere.rikkahub.ui.pages.browser.BrowserPage()
+                            }
+
                             entry<Screen.Workspaces> {
                                 WorkspacePage()
                             }
 
                             entry<Screen.WorkspaceDetail> { key ->
                                 WorkspaceDetailPage(key.id)
+                            }
+
+                            entry<Screen.WorkspaceEnvVars> {
+                                WorkspaceEnvVarsPage()
                             }
 
                             entry<Screen.WorkspaceTerminal> { key ->
@@ -813,7 +822,13 @@ sealed interface Screen : NavKey {
     data object Workspaces : Screen
 
     @Serializable
+    data object Browser : Screen
+
+    @Serializable
     data class WorkspaceDetail(val id: String) : Screen
+
+    @Serializable
+    data object WorkspaceEnvVars : Screen
 
     @Serializable
     data class WorkspaceTerminal(val id: String) : Screen

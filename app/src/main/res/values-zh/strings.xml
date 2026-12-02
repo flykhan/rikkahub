@@ -1,13 +1,14 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <resources>
   <string name="about_page_github">Github</string>
+  <string name="about_page_github_flykhan">Github（flykhan）</string>
   <string name="about_page_license">License</string>
   <string name="about_page_system">系统</string>
   <string name="about_page_title">关于</string>
   <string name="about_page_version">版本</string>
   <string name="about_page_website">官网</string>
   <string name="add">添加</string>
-  <string name="app_name">RikkaHub</string>
+  <string name="app_name">RikkaHub+</string>
   <string name="asr_button_content_description">语音识别</string>
   <string name="asr_button_stop">停止</string>
   <string name="assistant_detail_basic_desc">配置名称、头像、模型和参数</string>
@@ -168,6 +169,7 @@
   <string name="backup_page_export_desc">导出APP数据为文件</string>
   <string name="backup_page_exporting">正在导出...</string>
   <string name="backup_page_files">文件</string>
+  <string name="backup_page_env_vars">环境变量</string>
   <string name="backup_page_import_chatbox_desc">导入 ChatBox 提供商配置和完整聊天记录</string>
   <string name="backup_page_import_cherry_studio_desc">导入Cherry Studio提供商配置</string>
   <string name="backup_page_import_desc">导入本地备份文件</string>
@@ -1142,6 +1144,20 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_workspace_desc">绑定后，Agent 可以使用此工作区的文件和沙盒功能</string>
   <string name="assistant_page_workspace_unbound">未绑定</string>
   <string name="workspace_page_title">工作区</string>
+  <string name="workspace_env_title">环境变量</string>
+  <string name="workspace_env_privacy_title">隐私模式</string>
+  <string name="workspace_env_privacy_desc">命令仍能使用真实值。工作区工具输出发给模型前，匹配到的至少 5 个字符的变量值会替换为 [REDACTED]，本地日志保留原文。较短的值不做遮蔽，以免误替换常见开关和数字。</string>
+  <string name="workspace_env_list_title">环境变量</string>
+  <string name="workspace_env_empty">还没有环境变量。可以添加工具需要的 API 密钥等配置。</string>
+  <string name="workspace_env_add">添加变量</string>
+  <string name="workspace_env_edit">编辑变量</string>
+  <string name="workspace_env_field_name">变量名</string>
+  <string name="workspace_env_field_value">值</string>
+  <string name="workspace_env_field_note">备注（可选）</string>
+  <string name="workspace_env_save">保存</string>
+  <string name="workspace_env_cancel">取消</string>
+  <string name="workspace_env_hint">所有工作区共用。修改会用于新的 Agent 命令和应用内终端会话，已有终端需重新打开。外部系统终端使用其自身的环境变量。</string>
+
   <string name="workspace_page_create">创建工作区</string>
   <string name="workspace_page_rename">重命名工作区</string>
   <string name="workspace_page_delete">删除工作区</string>
@@ -1194,6 +1210,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_terminal_exited">终端已退出</string>
   <string name="extensions_page_workspace">工作区</string>
   <string name="extensions_page_workspace_desc">管理可由Agent访问的本地工作目录</string>
+  <string name="extensions_page_env_vars">环境变量</string>
+  <string name="extensions_page_env_vars_desc">管理工作区共用的环境变量与输出遮蔽</string>
+  <string name="extensions_page_browser">浏览器</string>
+  <string name="extensions_page_browser_desc">打开网页，登录态与 AI 共用</string>
   <string name="workspace_select">选择工作区</string>
   <string name="workspace_no_binding">未绑定</string>
   <string name="workspace_manage">管理工作区</string>
@@ -1207,6 +1227,27 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="common_confirm">确定</string>
   <string name="common_install">安装</string>
   <string name="common_cancel">取消</string>
+  <string name="workspace_archive_title">工作区归档</string>
+  <string name="workspace_archive_export">导出工作区</string>
+  <string name="workspace_archive_export_desc">把 /workspace 与 rootfs 用户数据打包成 .tar.gz</string>
+  <string name="workspace_archive_import">导入归档</string>
+  <string name="workspace_archive_import_desc">从 .tar.gz 覆盖还原当前工作区</string>
+  <string name="workspace_archive_busy">处理中…</string>
+  <string name="workspace_archive_exporting">导出中…</string>
+  <string name="workspace_archive_importing">导入中…</string>
+  <string name="workspace_archive_packing">打包中 %1$d%%</string>
+  <string name="workspace_archive_packing_unknown">打包中…</string>
+  <string name="workspace_archive_unpacking">解包中…</string>
+  <string name="workspace_archive_mode_full">完整备份</string>
+  <string name="workspace_archive_mode_full_desc">文件区 + 系统用户数据（etc、root、home、usr/local、opt）</string>
+  <string name="workspace_archive_mode_minimal">仅文件区</string>
+  <string name="workspace_archive_mode_minimal_desc">只打包 /workspace，体积最小</string>
+  <string name="workspace_archive_mode_private">隐私备份</string>
+  <string name="workspace_archive_mode_private_desc">完整备份但排除 SSH 密钥、历史记录和 .rikka.env</string>
+  <string name="workspace_archive_import_confirm_title">覆盖当前工作区？</string>
+  <string name="workspace_archive_import_confirm_desc">归档内容会直接解压覆盖当前工作区，同名文件会被替换，无法撤销。</string>
+  <string name="workspace_archive_done">完成</string>
+  <string name="workspace_archive_failed">失败</string>
   <string name="common_save">保存</string>
   <string name="common_delete">删除</string>
   <string name="common_rename">重命名</string>
@@ -1373,6 +1414,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="skills_page_search_no_result">没有匹配的技能</string>
   <string name="assistant_page_local_tools_chart_display_title">图表显示</string>
   <string name="assistant_page_local_tools_chart_display_desc">让 AI 显示折线图、柱状图和散点图</string>
+  <string name="assistant_page_local_tools_browser_title">内置浏览器</string>
+  <string name="assistant_page_local_tools_browser_desc">允许 AI 打开网页、点击、填表与截图</string>
   <string name="chat_message_tool_chart_display">显示图表</string>
   <string name="chat_message_tool_chart_display_with_title">显示图表：%1$s</string>
   <string name="error_fast_model_not_found">未找到快速模型。请在设置中选择一个。</string>

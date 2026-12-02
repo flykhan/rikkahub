@@ -11,7 +11,9 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.DiffMetadata
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.toMetadata
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.model.WorkspaceEnvSnapshot
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.rikkahub.service.BackgroundShellTask
@@ -59,7 +61,7 @@ suspend fun createWorkspaceTools(
         ?.takeIf { workspace.capabilities().backgroundShell }
         ?.let { manager -> conversationId?.let { BackgroundShell(manager, it) } }
 
-    return buildList {
+    val tools = buildList {
         add(createReadFileTool(workspaceId, layout, ::needsApproval, workspaceRepository))
         if (workspace.capabilities().fileWriteTools) {
             add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository))
@@ -71,7 +73,32 @@ suspend fun createWorkspaceTools(
             add(createShellKillTool(background))
         }
     }
+    // 工具输出回给模型前统一遮蔽环境变量值；本地日志和界面预览不受影响
+    val redactor = runCatching {
+        val settingsStore = getKoin().get<SettingsStore>()
+        val settings = settingsStore.settingsFlow.value
+        WorkspaceEnvRedactor.create(
+            WorkspaceEnvSnapshot(
+                variables = settings.workspaceEnvVars,
+                privacyMode = settings.workspaceEnvPrivacyMode,
+            )
+        )
+    }.getOrDefault(WorkspaceEnvRedactor.NOOP)
+    return if (redactor.isNoop) tools else tools.map { it.withRedactedOutput(redactor) }
 }
+
+/** 包一层执行逻辑，把文本输出过一遍遮蔽器；图片等非文本部件原样保留 */
+private fun Tool.withRedactedOutput(redactor: WorkspaceEnvRedactor): Tool = copy(
+    execute = { input ->
+        execute(input).map { part ->
+            if (part is UIMessagePart.Text) {
+                UIMessagePart.Text(text = redactor.redact(part.text), metadata = part.metadata)
+            } else {
+                part
+            }
+        }
+    }
+)
 
 private val IMAGE_EXTENSIONS = setOf(
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "heif", "avif", "ico",

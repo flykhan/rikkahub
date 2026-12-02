@@ -1,0 +1,56 @@
+name: CI Compile
+
+# 只做编译和单测，不签名、不发布 APK。
+# 功能分支每次推送都跑一遍，尽早发现编译错误。
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'feat/**'
+      - 'build/**'
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'jetbrains'
+          java-version: '21'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web-ui/pnpm-lock.yaml
+
+      - name: Install web-ui dependencies
+        working-directory: web-ui
+        run: pnpm install --frozen-lockfile
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-ci-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+
+      - name: Compile
+        run: |
+          chmod +x gradlew
+          ./gradlew compileGithubReleaseKotlin --stacktrace
+
+      - name: Unit tests
+        run: ./gradlew :app:testGithubDebugUnitTest --stacktrace
