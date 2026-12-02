@@ -367,6 +367,7 @@ fun WorkspaceDetailPage(id: String) {
                         onStorageMountsChange = vm::setStorageMounts,
                         onEditSsh = { navController.navigate(Screen.WorkspaceSshEditor(id)) },
                         archiveJob = state.archiveJob,
+                        archiveProgress = state.archiveProgress,
                         archiveSuccess = archiveSuccess,
                         onExportArchive = { showArchiveMode = true },
                         onImportArchive = { archivePickLauncher.launch(arrayOf("application/gzip", "application/x-gzip", "application/octet-stream", "*/*")) },
@@ -531,6 +532,7 @@ private fun WorkspaceBasicPage(
     onStorageMountsChange: (List<WorkspaceStorageMount>) -> Unit,
     onEditSsh: () -> Unit,
     archiveJob: WorkspaceArchiveJob? = null,
+    archiveProgress: Float? = null,
     archiveSuccess: Boolean? = null,
     onExportArchive: () -> Unit = {},
     onImportArchive: () -> Unit = {},
@@ -587,6 +589,47 @@ private fun WorkspaceBasicPage(
                         )
                     },
                 )
+            }
+        }
+        if (archiveJob != null) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val progressValue = archiveProgress
+                        if (archiveJob == WorkspaceArchiveJob.EXPORT && progressValue != null) {
+                            LinearWavyProgressIndicator(
+                                progress = { progressValue ?: 0f },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.workspace_archive_packing,
+                                    (progressValue * 100).toInt(),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = stringResource(
+                                    if (archiveJob == WorkspaceArchiveJob.EXPORT) {
+                                        R.string.workspace_archive_packing_unknown
+                                    } else {
+                                        R.string.workspace_archive_unpacking
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
         item {

@@ -2,6 +2,10 @@ package me.rerere.rikkahub.data.repository
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -390,15 +394,59 @@ class WorkspaceRepository(
     suspend fun exportArchive(
         id: String,
         mode: WorkspaceArchiveMode,
+        onProgress: (Float) -> Unit = {},
     ): WorkspaceArchiveResult = withContext(Dispatchers.IO) {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
         require(!workspace.isSsh()) { "SSH workspace does not support archive export" }
-        manager.exportArchive(
+
+        // 归档输出文件持续变大，用它估算进度；压缩比按 0.4 估计，封顶 95%，完成时补到 100%
+        val archiveFile = File(
+            manager.filesDir(workspace.root),
+            "${WorkspaceArchive.DIR_NAME}/${WorkspaceArchive.FILE_NAME}",
+        )
+        val expectedBytes = (estimateArchiveSourceBytes(workspace, mode) * 0.4f).coerceAtLeast(1_048_576f)
+
+        coroutineScope {
+            val poll = launch {
+                while (isActive) {
+                    val size = runCatching { archiveFile.length() }.getOrDefault(0L)
+                    onProgress((size / expectedBytes).coerceIn(0f, 0.95f))
+                    delay(300)
+                }
+            }
+            val result = try {
+                manager.exportArchive(
+                    root = workspace.root,
+                    mode = mode,
+                    shellCompatibilityMode = workspace.shellCompatibilityMode,
+                    extraMounts = workspace.extraBindMounts(),
+                )
+            } finally {
+                poll.cancel()
+            }
+            if (result.succeeded) onProgress(1f)
+            result
+        }
+    }
+
+    /** 估算归档源数据的原始大小，用于换算进度 */
+    private suspend fun estimateArchiveSourceBytes(
+        workspace: WorkspaceEntity,
+        mode: WorkspaceArchiveMode,
+    ): Long {
+        val sources = if (mode == WorkspaceArchiveMode.MINIMAL) {
+            "/workspace"
+        } else {
+            "/workspace /etc /root /home /usr/local /opt"
+        }
+        val result = manager.executeCommand(
             root = workspace.root,
-            mode = mode,
+            command = "du -sb $sources 2>/dev/null | awk '{s+=\$1} END {print s}'",
+            timeoutMillis = 60_000L,
             shellCompatibilityMode = workspace.shellCompatibilityMode,
             extraMounts = workspace.extraBindMounts(),
         )
+        return result.stdout.trim().toLongOrNull() ?: 0L
     }
 
     /**

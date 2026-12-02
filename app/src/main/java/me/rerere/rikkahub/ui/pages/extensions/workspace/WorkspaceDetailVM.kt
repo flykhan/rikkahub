@@ -56,8 +56,14 @@ class WorkspaceDetailVM(
     fun exportArchive(mode: WorkspaceArchiveMode, onReady: (File) -> Unit) {
         if (state.value.archiveBusy) return
         viewModelScope.launch {
-            _state.update { it.copy(archiveBusy = true, archiveJob = WorkspaceArchiveJob.EXPORT, archiveError = null) }
-            runCatching { repository.exportArchive(id, mode) }
+            _state.update {
+                it.copy(archiveBusy = true, archiveJob = WorkspaceArchiveJob.EXPORT, archiveProgress = 0f, archiveError = null)
+            }
+            runCatching {
+                repository.exportArchive(id, mode) { progress ->
+                    _state.update { it.copy(archiveProgress = progress) }
+                }
+            }
                 .onSuccess { result ->
                     val archive = result.archive
                     if (result.succeeded && archive != null) {
@@ -73,7 +79,7 @@ class WorkspaceDetailVM(
                         _state.update { it.copy(archiveError = error.message ?: "导出失败") }
                     }
                 }
-            _state.update { it.copy(archiveBusy = false, archiveJob = null) }
+            _state.update { it.copy(archiveBusy = false, archiveJob = null, archiveProgress = null) }
         }
     }
 
@@ -81,7 +87,9 @@ class WorkspaceDetailVM(
     fun importArchive(input: InputStream, onDone: (Boolean) -> Unit) {
         if (state.value.archiveBusy) return
         viewModelScope.launch {
-            _state.update { it.copy(archiveBusy = true, archiveJob = WorkspaceArchiveJob.IMPORT, archiveError = null) }
+            _state.update {
+                it.copy(archiveBusy = true, archiveJob = WorkspaceArchiveJob.IMPORT, archiveProgress = null, archiveError = null)
+            }
             var success = false
             runCatching { repository.importArchive(id, input) }
                 .onSuccess { success = it.exitCode == 0 }
@@ -90,7 +98,7 @@ class WorkspaceDetailVM(
                         _state.update { it.copy(archiveError = error.message ?: "导入失败") }
                     }
                 }
-            _state.update { it.copy(archiveBusy = false, archiveJob = null) }
+            _state.update { it.copy(archiveBusy = false, archiveJob = null, archiveProgress = null) }
             onDone(success)
         }
     }
@@ -453,6 +461,8 @@ data class WorkspaceDetailState(
     val exportResult: String? = null,
     val archiveBusy: Boolean = false,
     val archiveJob: WorkspaceArchiveJob? = null,
+    /** 导出进度 0..1；导入为 null（tar 解包拿不到进度，显示不确定进度条） */
+    val archiveProgress: Float? = null,
     val archiveError: String? = null,
 )
 
