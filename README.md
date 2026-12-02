@@ -1,6 +1,12 @@
 <div align="center">
   <img src="docs/icon.png" alt="App Icon" width="100" />
-  <h1>RikkaHub</h1>
+  <h1>RikkaHub+</h1>
+
+> **RikkaHub+** is [flykhan](https://github.com/flykhan)'s personal fork of [RikkaHub](https://github.com/rikkahub/rikkahub).
+> Separate package name `com.flykhan.rikkahub` so it can coexist with the official app.
+> Adds global workspace environment variables (with output redaction), workspace archive export/import (in progress) and a built-in browser (planned).
+> Download / auto-update: [Releases](https://github.com/flykhan/rikkahub/releases) · works with Obtainium.
+
 
 A native Android LLM chat client that supports switching between different providers for
 conversations 🤖💬
@@ -16,9 +22,9 @@ Click to join our Discord server 👉 [【RikkaHub】](https://discord.gg/9weBqx
 
 ## 🚀 Download
 
-🔗 [Download from Website](https://rikka-ai.com/download) (Recommended)
+🔗 [Download RikkaHub+ from Releases](https://github.com/flykhan/rikkahub/releases) — package `com.flykhan.rikkahub`, add this repo to Obtainium for auto updates
 
-🔗 [Download from Google Play](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)
+🔗 Upstream RikkaHub: [GitHub](https://github.com/rikkahub/rikkahub) · [Website](https://rikka-ai.com/download)
 
 > [!WARNING]
 > There are many forked versions of RikkaHub. Issues with forks are unrelated to RikkaHub, so please use forks with caution to avoid privacy leaks or excessive permission requests.

@@ -1,6 +1,12 @@
 <div align="center">
   <img src="docs/icon.png" alt="App 图标" width="100" />
-  <h1>RikkaHub</h1>
+  <h1>RikkaHub+</h1>
+
+> **RikkaHub+** 是 [flykhan](https://github.com/flykhan) 基于 [RikkaHub](https://github.com/rikkahub/rikkahub) 的自用分支。
+> 独立包名 `com.flykhan.rikkahub`，可与官方版共存。
+> 新增：工作区全局环境变量（带输出遮蔽）、工作区归档导出/导入（开发中）、内置浏览器（规划中）。
+> 下载与自动更新：[Releases](https://github.com/flykhan/rikkahub/releases)，支持 Obtainium。
+
 
 一个原生Android LLM 聊天客户端，支持切换不同的供应商进行聊天 🤖💬
 
@@ -17,9 +23,9 @@
 
 ## 🚀 下载
 
-🔗 [前往官网下载](https://rikka-ai.com/download)（推荐）
+🔗 [从 Releases 下载 RikkaHub+](https://github.com/flykhan/rikkahub/releases) —— 包名 `com.flykhan.rikkahub`，Obtainium 添加本仓库即可自动更新
 
-🔗 [前往 Google Play 下载](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)
+🔗 上游 RikkaHub：[GitHub](https://github.com/rikkahub/rikkahub) · [官网](https://rikka-ai.com/download)
 
 > [!WARNING]
 > RikkaHub 存在许多 fork 版本，fork 版本出现问题与 RikkaHub 无关，请谨慎使用 fork 版本，避免隐私泄露或者过度索要权限问题。
