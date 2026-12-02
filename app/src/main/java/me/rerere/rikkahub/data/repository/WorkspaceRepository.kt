@@ -30,8 +30,6 @@ import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.exportArchive
 import me.rerere.workspace.importArchive
 import me.rerere.workspace.WorkspaceArchive
-import java.io.File
-import java.io.InputStream
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceLayout
 import me.rerere.workspace.WorkspaceManager
@@ -421,7 +419,7 @@ class WorkspaceRepository(
         manager.importArchive(
             root = workspace.root,
             shellCompatibilityMode = workspace.shellCompatibilityMode,
-            extraBindMounts = workspace.extraBindMounts(),
+            extraMounts = workspace.extraBindMounts(),
         )
     }
 
