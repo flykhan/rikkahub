@@ -242,6 +242,24 @@ tools/restore-tools.sh # 一键补装
 
 ---
 
+## 4.6 实现方案补充：用 rootfs 自带的 tar 打包
+
+不用引入 commons-compress。工作区里本来就有 GNU tar，导出直接在 proot 内执行一条命令：
+
+```bash
+mkdir -p /workspace/.rikkahub-archive
+tar czf /workspace/.rikkahub-archive/backup.tar.gz \
+  --exclude='workspace/.rikkahub-archive' \
+  --exclude='etc/shadow' --exclude='etc/gshadow' --exclude='etc/machine-id' \
+  --exclude='etc/resolv.conf' --exclude='etc/ssh/ssh_host_*' \
+  -C / etc root home usr/local opt workspace
+```
+
+- 归档里的路径就是 `etc/...`、`root/...`、`workspace/...`，导入时 `tar xzf -C /` 一次性还原，不用改路径
+- 输出写到 `files/.rikkahub-archive/`，宿主侧直接可见，导出/分享不用跨进程搬大文件
+- 最小档只打包 `workspace`；隐私档在完整档基础上再加 `--exclude`：`.ssh`、`.bash_history`、`.rikka.env`、`*.jks`、`*.keystore`、`*.pem`、`*.key`
+- 解压导入时同样走 proot 里的 tar，App 侧只做「体积上限」「条目数上限」两项前置校验
+
 ## 5. 工程安排
 
 - **分支策略（已确认）**：
@@ -284,6 +302,12 @@ tools/restore-tools.sh # 一键补装
 | 5 | 顺序 | 环境变量 → 备份 → 浏览器；备份要完整，另提供「完整 / 最小 / 隐私化」档位选择 |
 | 6 | 是否提 PR | 先自用，后续再考虑，届时再教流程 |
 | 7 | snapshot/ref | 采用（决策 4 已覆盖） |
+
+### 构建前提（2026-12-02 处理）
+
+- **Firebase 暂时移除**：`app/build.gradle.kts` 去掉 `google.services` / `firebase.crashlytics` 两个插件和三条依赖，`AppModule.kt` 去掉 `Firebase.crashlytics`、`Firebase.analytics` 两个单例（全项目只有这两处引用）。提交 `5623b72`（分支 `build/no-firebase`）。
+- **以后补回**：从上游同步这两段配置，并在 Firebase 控制台建项目、包名 `me.rerere.rikkahub`、下载 `google-services.json` 放进 `app/` 即可。
+- **CI**：新增 `.github/workflows/ci-compile.yml`，只跑 `compileGithubReleaseKotlin` + `testGithubReleaseUnitTest`，不签名不发布；推送到 `feat/**`、`build/**` 自动触发。出 APK 仍用仓库自带的 `daily-build.yml`（需要签名 secrets）。
 
 ### 仍待确认
 
