@@ -165,6 +165,20 @@ val subagent: SubagentSettings = SubagentSettings(),
 
 ---
 
+## 4.5 实现状态（2026-12-03）
+
+| 项 | 状态 |
+|---|---|
+| `SubagentSettings`（开关/并发/轮次/槽位模型/默认 kind） | ✅ 完成，默认关闭 |
+| `SubagentRunner`（复用 runAgent、独立上下文、只回结论） | ✅ 完成 |
+| `spawn_agent` 工具 + tasks[] 并行 | ✅ 完成（信号量限流，并发默认 3） |
+| worker 的 write_paths 校验（必填 + 前缀重叠拒绝） | ✅ 完成 |
+| explore/plan 只读（剔除写文件与 shell） | ✅ 完成 |
+| 禁止嵌套（工具列表不含自身） | ✅ 完成 |
+| 设置页（扩展管理 → 子代理） | ✅ 完成 |
+| 结果卡片 UI（Steer/Stop） | ⬜ 未做，目前结果以工具文本展示 |
+| 超时延长提示、重启后恢复、sidechain 记录 | ⬜ 未做 |
+
 ## 5. 分期
 
 | 里程碑 | 内容 | 预估 |
