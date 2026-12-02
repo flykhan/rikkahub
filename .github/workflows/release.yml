@@ -10,6 +10,9 @@ on:
 
 jobs:
   release:
+    # 只对主线打出的 v<上游版本>-fly.<序号> 标签发版，
+    # 功能分支上的临时标签（browser.* 之类）不再触发，避免 Obtainium 看到一堆版本
+    if: startsWith(github.ref_name, 'v') && contains(github.ref_name, '-fly.')
     runs-on: ubuntu-latest
     permissions:
       contents: write
