@@ -179,6 +179,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
 
         // 赞助提醒
         plain(SPONSOR_ALERT_DISMISSED_AT, Settings::sponsorAlertDismissedAt) { copy(sponsorAlertDismissedAt = it) },
+
+        // 工作区环境变量
+        json(WORKSPACE_ENV_VARS, Settings::workspaceEnvVars) { copy(workspaceEnvVars = it) },
+        plain(WORKSPACE_ENV_PRIVACY_MODE, Settings::workspaceEnvPrivacyMode) { copy(workspaceEnvPrivacyMode = it) },
     )
 }
 

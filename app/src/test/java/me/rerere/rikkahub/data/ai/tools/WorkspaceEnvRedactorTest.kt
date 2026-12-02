@@ -47,7 +47,7 @@ class WorkspaceEnvRedactorTest {
         val value = "CERT_LINE_ONE_VALUE\nCERT_LINE_TWO_VALUE"
         val r = redactor("CERT" to value)
         assertEquals(
-            "1 CERT_LINE_TWO_VALUE\n2 done",
+            "1 [REDACTED]\n2 done",
             r.redact("1 CERT_LINE_TWO_VALUE\n2 done"),
         )
     }

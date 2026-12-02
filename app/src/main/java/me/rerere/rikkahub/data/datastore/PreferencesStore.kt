@@ -187,6 +187,10 @@ class SettingsStore internal constructor(
         // 赞助提醒
         val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
 
+        // 工作区全局环境变量
+        val WORKSPACE_ENV_VARS = stringPreferencesKey("workspace_env_vars")
+        val WORKSPACE_ENV_PRIVACY_MODE = booleanPreferencesKey("workspace_env_privacy_mode")
+
         // Uses the same DataStore singleton without starting settings flows or requiring Koin.
         internal suspend fun restoreBeforeInitialization(context: Context, settings: Settings, launchCount: Int) {
             require(!settings.init) { "Cannot restore uninitialized settings" }
