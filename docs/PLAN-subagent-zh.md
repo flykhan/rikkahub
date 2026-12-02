@@ -1,189 +1,207 @@
-# RikkaHub+ 子代理（Subagent）功能计划书
+# RikkaHub+ 子代理（Subagent）功能计划书 v2
 
 - 状态：**草案，待讨论**
-- 依赖：`Feat/workspace`（子代理大概率要跑在工具上，工作区/浏览器都算它的能力来源）
-- 参考：Claude Code Subagents、OpenAI Agents SDK（agents-as-tools）、AutoGen、Kelivo 的 agent 设计
+- 选型结论：**以 OpenMinis 为蓝本**，吸收 Operit 的委派/白名单思路，Claude Code 作参照
+- 相关代码：`ai/src/main/java/me/rerere/ai/agent/Agent.kt`（`runAgent` / `AgentRequest`）
+
+---
+
+## 0. 为什么选 OpenMinis
+
+| 维度 | OpenMinis | Operit | dsh |
+|---|---|---|---|
+| 形态 | Android 端 Agent，proot 沙箱，与你场景几乎一致 | Android 端 AI 操作系统，团队/角色体系 | 服务器端单任务代理 |
+| 子代理模型 | `spawn_agent` 协调者工具 + `tasks[]` 并行 | Leader + Worker 角色卡 + `delegate_task` | `delegate_task`，同一时刻只跑一个 |
+| 粒度 | 4 种 kind：explore / plan / worker / general-purpose | 按「工作者角色」定义 | 无类型，交给对方自主执行 |
+| 并行 | 一次派多个，失败互不影响，并发 1–8（默认 3） | 团队编排尚未接线 | 不支持 |
+| 隔离 | 子代理禁止嵌套；worker 必须声明互不重叠的 `write_paths` | 每个 worker 绑定模型与工具白名单 | 独立进程 |
+| 可观测 | 子代理卡片：任务、工具调用、最新输出，可 Steer / Stop | 历史按「项目→指挥者→工作者」树状展示 | 返回最终答复 |
+| 成本控制 | 轮次按任务难度动态给，设置里是硬上限 | 无明确机制 | 无 |
+
+**选 OpenMinis 的理由**
+
+1. **同形态**：它也是 proot 工作区 + 工具调用的手机 Agent，它踩过的坑（并行写冲突、假并行、子代理卡片 UI）我们一定会踩。
+2. **kind 比「角色」轻**：Operit 的 Leader/Worker 需要角色卡、团队卡、树状历史，是一整套产品设计；我们只是要「把一件事丢出去做完」，explore/plan/worker/general 四种标签就够。
+3. **`write_paths` 是关键设计**：手机上多个子代理并行改同一个工作区，没有写路径声明必然互相踩。这是 Operit 和 Claude Code 都没解决得这么直接的点。
+4. **禁止嵌套**：OpenMinis 干脆不允许子代理再派子代理，比 Claude Code 的 3 层更简单，也匹配我们「一次委派一次生命周期」的定位。
+5. **成本控制靠轮次**：简单任务约 10 轮、复杂 40–60 轮，设置里的数字是硬上限，比固定 maxSteps 更合理。
+
+Operit 值得吸收的点：`list_team_members` 这种「先看有哪些代理再用」的两步式；工具白名单按角色绑定。
+Claude Code 值得吸收的点：工具 allowlist / denylist 的继承语义、后台 agent 强制白名单（不能弹权限）。
 
 ---
 
 ## 1. 目标与非目标
 
 ### 目标
-主对话里的 AI 可以**把一个完整子任务派给一个独立的子代理**，子代理在自己的上下文里跑完（可以用工具、可以多步），只把结论返回主对话。
+主对话可以把一个完整子任务派给独立的子代理，子代理在自己的上下文里跑完，只把结论送回主对话。
 
 典型场景：
-- 「帮我调研一下这个库能不能用」→ 子代理开浏览器、翻文档、写结论，主对话不被几十页网页内容塞满
-- 「把这三个文件分别改一下」→ 三个子代理并行处理（M3 之后）
-- 「跑一遍测试，失败的告诉我怎么修」→ 子代理反复执行命令，主对话只看到最终结论
+- 调研一个库能不能用 → `explore` 子代理开浏览器翻文档，主对话只收结论
+- 三个文件分别改 → 一次 `tasks[]` 派三个 `worker`，各自声明 `write_paths`
+- 跑测试看哪里坏 → `general-purpose` 反复执行命令，主对话收修复建议
 
 ### 非目标
-- 不做跨设备/远程子代理（那属于 SSH 工作区的范畴）
-- 不做「子代理自己再长期活着」（没有常驻后台 agent，一次任务一次生命周期）
-- 不做子代理之间的自由通信（M1-M2 只做父子，不做网状）
+- 不做跨设备子代理
+- 不做子代理之间互相通信（父子单向）
+- 不做嵌套派生（M1 起就禁止）
 
 ---
 
-## 2. 参考实现的关键设计（Claude Code）
+## 2. 从 OpenMinis 抄什么
 
-| 设计 | 做法 | 为什么值得抄 |
-|---|---|---|
-| 定义方式 | Markdown + YAML frontmatter：`name`、`description`、`tools`、`disallowedTools`、`model`、`maxTurns`、`permissionMode` | 纯配置文件，用户可自己加「代码审查员」「资料搜集员」 |
-| 上下文 | 独立上下文窗口，**只返回最终结论**，中间记录留在 sidechain | 主对话 token 不爆炸 |
-| 工具权限 | allowlist / denylist 两层，加上全局过滤；后台 agent 强制白名单（不能弹权限框） | 只读的审查员不能改文件 |
-| 嵌套 | 默认最多向下 3 层，到深度上限就收回 Agent 工具 | 防无限套娃 |
-| 模型 | 每个子代理可以指定模型（如 haiku） | 子任务用便宜模型 |
-| 并行 | 多个子代理可同时跑，各自独立 | 三件事一起做 |
+### 2.1 工具形态
 
-它在 token 上的代价也很明确：agent teams 的消耗约为普通会话的 7 倍（官方数据）。所以**默认必须关**，由用户按需开启。
+单个协调者工具 `spawn_agent`，参数：
 
----
-
-## 3. RikkaHub 现状（已读代码）
-
-本项目的 agent 循环已经天然支持「换一份消息 + 换一份工具」：
-
-```kotlin
-// ai/src/main/java/me/rerere/ai/agent/Agent.kt
-fun runAgent(request: AgentRequest, hooks: AgentHooks): Flow<AgentEvent>
-
-data class AgentRequest(
-    val provider: Provider<ProviderSetting>,
-    val providerSetting: ProviderSetting,
-    val messages: List<UIMessage>,
-    val tools: List<Tool> = emptyList(),
-    val maxSteps: Int = 256,
-)
+```jsonc
+{
+  "tasks": [                       // 一次可以派多个，并行执行
+    {
+      "kind": "explore",           // explore | plan | worker | general-purpose
+      "task": "调研 X 库是否支持 Y",  // 子代理唯一可见的输入
+      "write_paths": [],           // worker 必填：可写目录前缀，多个 worker 不能重叠
+      "max_turns": 20              // 可选，不超过设置里的硬上限
+    }
+  ],
+  "wait": true                     // 默认 true；false 则后台跑，结果通过通知/卡片回收
+}
 ```
 
-结论：**不需要改 agent 内核**。子代理就是一个工具，工具内部再调用一次 `runAgent`，把流收集成一句话返回。
+- 一次调用里多个 task 并行，**失败互不影响**，成功的照常返回
+- `run_subagent`（单任务版本）保留为兼容入口，内部转成 `tasks` 只有一个元素
+- 不提供「子代理列表」这一步的话，就把 kind 写进工具描述，让模型自己挑；Operit 的 `list_team_members` 适合角色很多的产品，我们只有 4 种 kind，不需要
+
+### 2.2 四种 kind 的能力表
+
+| kind | 用途 | 工具集 | 可写 | 默认轮次 |
+|---|---|---|---|---|
+| `explore` | 只读侦察：搜索、读网页、读文件 | 只读工具 | ❌ | 12 |
+| `plan` | 只读设计：给方案不给代码 | 只读工具 + 推理 | ❌ | 16 |
+| `worker` | 真正执行：改文件、跑命令 | 工作区读写 + shell | ✅ 需声明 write_paths | 30 |
+| `general-purpose` | 兜底：不确定时用 | 继承父工具池 | ✅（可用 write_paths） | 24 |
+
+### 2.3 轮次与上限
+
+- 每个 kind 有默认轮次，模型可以传 `max_turns` 覆盖
+- **设置里配置的数字是硬上限**（默认 40，最大 60），子代理不能突破
+- 超限返回 `SUBAGENT_TURN_LIMIT`，主对话可以决定继续或换做法
+
+### 2.4 并行与写冲突
+
+- 并发上限可配：默认 3，范围 1–8
+- 同一波并行里，多个 `worker` **必须声明互不重叠的 `write_paths`**，执行层校验，重叠直接拒绝整批
+- 每个子代理有自己的工作目录上下文（不共享 shell 状态），避免「假并行」
+- 失败槽位返回 `null` 语义的占位结果，不拖累其他槽位
+
+### 2.5 可观测与干预
+
+- **子代理卡片**：任务摘要、kind、`turn x/y`、当前工具、最新输出
+- **Steer**：运行中给子代理追加一句引导（不打断，下一次请求模型时带上）
+- **Stop**：单独停止某个子代理，不影响其他
+- 全部停止 vs 只停当前，按 OpenMinis 的做法弹二次确认
+
+### 2.6 超时与中断恢复
+
+- 超时前给父代理一个「可延长」的提示（OpenMinis 的做法）
+- 应用重启后，父对话能看到「上次被中断的子代理」，并选择恢复或放弃
 
 ---
 
-## 4. 设计
+## 3. 映射到 RikkaHub 的实现
 
-### 4.1 工具契约
-
-单个工具 `subagent`，参数：
-
-| 参数 | 类型 | 说明 |
-|---|---|---|
-| `task` | string | 要做的事，必填。子代理只会看到这句话 + 自己的系统提示 |
-| `agent` | string? | 用哪个预置子代理（名称），不填用默认 |
-| `tools` | string[]? | 临时覆盖工具子集（M2） |
-| `wait` | bool | 是否等待结果，默认 true；false 走后台（M3） |
-
-返回：子代理的最终文本结论，外加一行元信息（步数、耗时、用了哪些工具）。
-
-### 4.2 上下文隔离
-
-- 子代理的 messages 只有一条 user：`task`
-- 系统提示 = 预置子代理的提示词 + 一小段运行时说明（当前工作区路径、可用工具）
-- **不继承主对话的历史**，这是整个功能的价值所在
-- 返回只给最终文本，中间工具调用记录不回到主上下文
-
-### 4.3 工具子集规则
-
-三层过滤（顺序照 Claude Code）：
-
-1. **全局黑名单**：`subagent` 自己永远不给子代理（防无限递归），`ask_user` 这类需要人的工具也不给
-2. **预置子代理定义**：每个预置可以声明 `tools` allowlist / `disallowedTools`
-3. **继承**：没声明的，继承主助手当前可用工具（工作区工具、浏览器、搜索、MCP……）
-
-后台运行的子代理（M3）额外收紧：只给只读 + 不需要审批的工具，因为它们弹不出权限框。
-
-### 4.4 模型与成本
-
-- 新增设置：子代理模型（默认跟随 `fastModelId`，可单独指定便宜的模型）
-- `maxSteps` 默认 12（主对话是 256）
-- 硬上限：单次子代理 10 分钟、总输出 32KB（超过截断并提示）
-- 用量统计：子代理的 token 计入当前对话的用量记录（标注为 subagent）
-
-### 4.5 递归与并发
-
-- 深度通过 `AgentRequest` 之外的上下文传递（`ConversationConfig` 或协程上下文），默认深度 1，最大 2
-- 到深度上限时，工具列表里直接不出现 `subagent`
-- 并发：M1 串行；M2 支持一次派多个（`subagent` 支持批量 task 数组）；M3 支持后台运行 + 状态查询
-
-### 4.6 事件与 UI
-
-- 工具卡片显示：子代理名称、任务摘要（前 80 字）、运行中（旋转图标）、成功后折叠展示结论
-- 点开可看子代理的完整执行记录（只读，来自 sidechain）
-- 取消：主对话停止生成时，级联取消所有子代理
-
-### 4.7 失败与取消
-
-- 子代理超时/步数超限：返回结构化错误（`SUBAGENT_TIMEOUT` / `SUBAGENT_STEP_LIMIT`），主 agent 可以决定重试或换做法
-- 子代理内部调用需要审批的工具：直接失败并提示「子代理不能请求人工审批，请改用不需要审批的工具」
-- 崩溃：主对话继续，工具结果返回错误字符串
-
----
-
-## 5. 数据模型
+### 3.1 内核不需要改
 
 ```kotlin
+fun runAgent(request: AgentRequest, hooks: AgentHooks): Flow<AgentEvent>
+```
+
+子代理 = 一个工具，内部构造独立 `AgentRequest`（messages 只有一条 user），用 `runAgent` 跑，收集最终 assistant 文本。
+
+### 3.2 工具子集（三层，照抄语义）
+
+1. **全局**：`spawn_agent` 永远不给子代理（禁止嵌套）、`ask_user` 不给（后台没人回答）
+2. **kind 白名单**：explore/plan 只给只读工具；worker/general 继承父工具池
+3. **用户覆盖**（M2）：设置里可以给每种 kind 额外禁用某些工具
+
+后台运行（`wait=false`）的子代理额外收紧：不允许需要审批的工具，直接失败并说明原因。
+
+### 3.3 模型
+
+- 设置 → 多智能体：每个**并发槽位**可以单独选模型（OpenMinis 的做法），默认沿用一个「子代理默认模型」
+- 建议默认走 fastModel，复杂任务可以让用户在卡片上手动切
+
+### 3.4 事件与 UI
+
+- 工具结果返回结构化 JSON：每个 task 的 `ok`、`kind`、`turns`、`output`、`error`
+- 聊天里渲染成子代理卡片组（沿用现有工具卡片的样式，加 kind 徽标）
+- Steer / Stop 走现有的工具审批 UI 通道
+
+### 3.5 深度
+
+- 固定深度 1（子代理不能再派），比 Claude Code 的 3 层简单，也不会出现「套娃成本爆炸」
+
+---
+
+## 4. 数据模型
+
+```kotlin
+enum class SubagentKind { EXPLORE, PLAN, WORKER, GENERAL }
+
 @Serializable
-data class SubagentProfile(
-    val id: String,
-    val name: String,            // 展示名，如「资料搜集员」
-    val description: String,     // 给主 agent 看的用途说明
-    val systemPrompt: String,
-    val tools: List<String> = emptyList(),        // 空 = 继承
-    val disallowedTools: List<String> = emptyList(),
-    val modelId: Uuid? = null,   // 空 = 用子代理默认模型
-    val maxSteps: Int = 12,
+data class SubagentSettings(
+    val enabled: Boolean = false,
+    val maxConcurrency: Int = 3,       // 1..8
+    val hardTurnLimit: Int = 40,       // 1..60，模型传的 max_turns 不能超过它
+    val slotModelIds: List<Uuid> = emptyList(), // 每个并发槽位一个模型，空则用 fastModel
+    val defaultKind: SubagentKind = SubagentKind.GENERAL,
 )
 
 // Settings 新增
-val enableSubagent: Boolean = false,
-val subagentModelId: Uuid? = null,
-val subagentProfiles: List<SubagentProfile> = emptyList(),
-val subagentMaxDepth: Int = 1,
+val subagent: SubagentSettings = SubagentSettings(),
 ```
 
-预置三个内置 profile（不出现在设置里，代码内建）：
-- **researcher**：只读浏览 + 搜索，禁止写文件
-- **coder**：工作区读写 + shell
-- **reviewer**：只读，专门挑毛病
+不新增「角色卡」这种重模型，也没有独立的 profile 文件 —— kind 是枚举，够用。
 
 ---
 
-## 6. 分期
+## 5. 分期
 
 | 里程碑 | 内容 | 预估 |
 |---|---|---|
-| M1 | `subagent` 工具（串行、继承工具、深度 1）+ 设置开关 + 用量统计 | 2-3 天 |
-| M2 | 预置 profile（内建 3 个 + 用户自定义）+ 工具 allowlist/denylist | 2 天 |
-| M3 | 批量并行 + 后台运行 + 状态查询、UI 折叠详情 | 3 天 |
-| M4 | sidechain 记录持久化（可在设置里翻查子代理历史） | 2 天 |
+| M1 | `spawn_agent` 工具（串行单任务）+ 四 kind 工具集 + 设置开关 + 结果卡片 | 2 天 |
+| M2 | `tasks[]` 并行 + `write_paths` 校验 + 并发上限 | 2 天 |
+| M3 | 子代理卡片交互：Steer / Stop、进度条、二次确认 | 2-3 天 |
+| M4 | 超时延长提示、重启后恢复、槽位模型选择 | 2 天 |
 
-M1 出来就可以直接用，后面是体验和可控性。
-
----
-
-## 7. 风险
-
-1. **token 成本**：一个子代理跑 12 步可能顶主对话半小时。默认关、显示累计消耗、限制步数是必须的
-2. **失控的循环**：子代理调用工具 → 工具又触发子代理。靠全局黑名单 + 深度上限双保险
-3. **审批缺失**：子代理里如果调用需要人确认的工具（比如删文件），必须直接拒绝而不是挂起
-4. **上下文污染**：子代理返回的结论可能很长，需要限制长度并明确「这是结论不是指令」
-5. **调试困难**：出问题时要能回放子代理的执行记录，M4 的 sidechain 是配套
+M1 就能用，M2 才是 OpenMinis 的核心价值。
 
 ---
 
-## 8. 需要你拍板的点
+## 6. 风险
 
-1. **默认开关**：默认关闭（省 token，手动给助手打开），还是默认可用？
-2. **模型**：子代理默认用 fastModel（便宜快），还是跟随主模型（质量优先）？
-3. **预置 profile**：内建那三个够不够？要不要一开始就做「用户自定义 profile」的界面（工作量 +1 天）？
-4. **并行**：M1 就做并发派发，还是先串行？
-5. **返回长度**：子代理结论限制在多少字（建议 2000 字，超了截断并提示）？
-6. **和现有功能的联动**：子代理能不能用浏览器/工作区工具？我建议默认继承（同一套工具池），只读 profile 自己收窄。
+1. **并行写冲突**：靠 `write_paths` 强制声明 + 执行层校验，重叠直接拒绝
+2. **成本**：并发 3 × 40 轮可能一次吃掉几毛钱，开关默认关、卡片显示累计 token
+3. **假并行**：每个子代理独立上下文与工作目录，不共享可变状态
+4. **子代理卡死**：硬超时 10 分钟，Stop 要能真正杀掉（参考 OpenMinis 的取消语义问题）
+5. **结果质量**：结论限制 2000 字，超了截断并标 `TRUNCATED`
 
 ---
 
-## 9. 与其他计划的关系
+## 7. 需要你拍板
 
-- 环境变量：子代理继承同一个环境变量快照，不需要单独处理
-- 工作区归档：不受影响
-- 内置浏览器：`researcher` profile 的主要工具来源；子代理和主对话共享 WebView 会话
-- 通知图标/Live Update：子代理运行期间，通知的 chip 文本可以显示「子代理 · 任务名」（M3）
+1. **选型**：确认按 OpenMinis 这套走（单工具 `spawn_agent` + 4 kind + write_paths + 并行），还是你想要 Operit 那种「角色卡 + 团队」的形态？
+2. **默认值**：并发默认 3、硬上限 40 轮，可以接受吗？
+3. **模型槽位**：M1 就做「每个槽位选模型」，还是先统一用 fastModel？
+4. **Steer**：M1 就要能中途引导，还是先只做 Stop？
+5. **并行**：M1 先串行（简单），M2 上并行 —— 还是 M1 直接做并行？
+6. **和现有功能**：worker kind 能不能动工作区/浏览器？我建议能，靠 write_paths 约束写范围。
+
+---
+
+## 8. 参考来源
+
+- OpenMinis 1.14–1.26 的 release notes：`spawn_agent`、`tasks[]`、四种 kind、`write_paths`、子代理卡片与 Steer/Stop、并发 6 对话 × 3 子代理
+- Operit 的 `docs/TEAM_ARCHITECTURE.md`：Leader/Worker、`delegate_task`、`list_team_members`、工具白名单
+- Claude Code Subagents 文档：allowlist/denylist、嵌套层数、sidechain 记录
+- 本项目：`AgentRequest` / `runAgent` / `AgentHooks`
