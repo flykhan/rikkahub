@@ -206,13 +206,15 @@ data class WebDavConfig(
     val path: String = "rikkahub_backups",
     val items: List<BackupItem> = listOf(
         BackupItem.DATABASE,
-        BackupItem.FILES
+        BackupItem.FILES,
+        BackupItem.ENV,
     ),
 ) {
     @Serializable
     enum class BackupItem {
         DATABASE,
         FILES,
+        ENV,
     }
 }
 
