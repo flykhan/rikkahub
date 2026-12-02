@@ -38,6 +38,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,6 +107,8 @@ fun BrowserPage() {
     var showMenu by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
+    var downloads by remember { mutableStateOf<List<Triple<String, String, Long>>>(emptyList()) }
     var searchEngine by remember { mutableStateOf(savedSession.searchEngine) }
     val history = remember {
         mutableStateListOf<String>().apply { addAll(savedSession.history.takeLast(50)) }
@@ -117,6 +121,38 @@ fun BrowserPage() {
     }
     var currentTab by remember {
         mutableIntStateOf(savedSession.currentIndex.coerceIn(0, tabs.lastIndex))
+    }
+
+    LaunchedEffect(showDownloads) {
+        if (!showDownloads) return@LaunchedEffect
+        downloads = withContext(Dispatchers.IO) {
+            runCatching {
+                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                dm.query(DownloadManager.Query().setSortBy(DownloadManager.ORDER_BY_DATE + " DESC"))?.use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            val title = cursor.getString(
+                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+                            ) ?: "未知文件"
+                            val status = cursor.getInt(
+                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                            )
+                            val size = cursor.getLong(
+                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                            )
+                            val label = when (status) {
+                                DownloadManager.STATUS_SUCCESSFUL -> "已完成"
+                                DownloadManager.STATUS_RUNNING -> "下载中"
+                                DownloadManager.STATUS_PAUSED -> "已暂停"
+                                DownloadManager.STATUS_PENDING -> "等待中"
+                                else -> "失败"
+                            }
+                            add(Triple(title, label, size))
+                        }
+                    }
+                } ?: emptyList()
+            }.getOrDefault(emptyList())
+        }
     }
 
     // 恢复上次的页面
@@ -200,7 +236,9 @@ fun BrowserPage() {
 
     Scaffold(
         bottomBar = {
-            Surface(tonalElevation = 3.dp, color = MaterialTheme.colorScheme.surface) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -217,7 +255,11 @@ fun BrowserPage() {
                     Surface(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        ),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
@@ -362,9 +404,9 @@ fun BrowserPage() {
                         toaster.show("已添加书签", type = ToastType.Success)
                     }
                 }
-                BrowserMenuItem("下载", HugeIcons.CloudDownload, supporting = "走系统下载管理器") {
+                BrowserMenuItem("下载", HugeIcons.CloudDownload, supporting = "系统下载管理器") {
                     showMenu = false
-                    toaster.show("点页面里的下载链接会交给系统下载")
+                    showDownloads = true
                 }
                 BrowserMenuItem("让 AI 处理此页", HugeIcons.MagicWand01) {
                     showMenu = false
@@ -446,6 +488,14 @@ fun BrowserPage() {
                     bookmarkList = emptyList()
                     toaster.show("已清除书签")
                 }
+                BrowserMenuItem("导出书签（复制 JSON）", HugeIcons.Book03, supporting = "${bookmarkList.size} 条") {
+                    clipboard.setText(
+                        AnnotatedString(
+                            me.rerere.rikkahub.utils.JsonInstant.encodeToString(bookmarkList)
+                        )
+                    )
+                    toaster.show("书签已复制到剪贴板", type = ToastType.Success)
+                }
                 BrowserMenuItem("清除 Cookie 与站点数据", HugeIcons.Cancel01) {
                     CookieManager.getInstance().removeAllCookies(null)
                     WebStorage.getInstance().deleteAllData()
@@ -453,6 +503,46 @@ fun BrowserPage() {
                 }
                 BrowserMenuItem("关闭设置", HugeIcons.Cancel01) {
                     showSettings = false
+                }
+            }
+        }
+    }
+
+    if (showDownloads) {
+        ModalBottomSheet(onDismissRequest = { showDownloads = false }) {
+            LazyColumn(modifier = Modifier.padding(bottom = 24.dp)) {
+                item {
+                    Text(
+                        text = "下载记录",
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                if (downloads.isEmpty()) {
+                    item {
+                        Text(
+                            text = "还没有下载记录",
+                            modifier = Modifier.padding(24.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(downloads) { (title, status, size) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(title, maxLines = 1)
+                            Text(
+                                text = status + if (size > 0) " · ${size / 1024} KB" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -525,9 +615,13 @@ private fun BrowserHome(
         )
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(28.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
             ),
         ) {
             Column(
