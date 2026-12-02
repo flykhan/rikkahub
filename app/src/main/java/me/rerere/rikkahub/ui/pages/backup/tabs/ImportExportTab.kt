@@ -212,8 +212,8 @@ fun ImportExportTab(
                 }
             }
             formItem(
-                headlineContent = { Text(stringResource(R.string.backup_page_password)) },
-                supportingContent = { Text(stringResource(R.string.backup_page_password_desc)) },
+                headlineContent = { Text(stringResource(R.string.backup_env_password)) },
+                supportingContent = { Text(stringResource(R.string.backup_env_password_desc)) },
             ) {
                 OutlinedTextField(
                     value = backupSettings.backupPassword,
