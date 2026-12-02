@@ -89,6 +89,10 @@ object SubagentTools {
                             })
                         }
                     }
+                    put("approved_plan_id", buildJsonObject {
+                        put("type", "string")
+                        put("description", "用户批准计划后带回 plan_id，这次才真正执行")
+                    })
                 },
                 required = listOf("tasks"),
             )
@@ -96,6 +100,7 @@ object SubagentTools {
         needsApproval = { false },
         execute = { input ->
             val params = input.jsonObject
+            val approvedPlanId = params["approved_plan_id"]?.jsonPrimitive?.contentOrNull
             val elements = params["tasks"]?.jsonArray ?: buildJsonArray { }
             val requests = elements.mapNotNull { element ->
                 val obj = element.jsonObject
@@ -127,6 +132,32 @@ object SubagentTools {
                     UIMessagePart.Text("WRITE_PATH_CONFLICT: $conflict，同一批 worker 的可写路径不能重叠"),
                 )
             }
+
+            // 计划闸门：worker 且没带批准 id → 先出计划，等用户批准
+            val needsPlan = workers.isNotEmpty() && approvedPlanId == null
+            if (needsPlan) {
+                val target = workers.first()
+                val planOutcome = runner.run(
+                    kind = SubagentKind.PLAN,
+                    task = "为下面任务写一份执行计划（只写计划，不要动手执行）：\n${target.task}",
+                    tools = toolsFor(SubagentKind.PLAN, parentTools),
+                    maxTurns = 8,
+                )
+                val planId = runner.savePlan(target.task, planOutcome.text)
+                return@Tool listOf(
+                    UIMessagePart.Text(
+                        buildString {
+                            appendLine("awaiting_approval: true")
+                            appendLine("plan_id: $planId")
+                            appendLine()
+                            appendLine(planOutcome.text.ifBlank { "(计划为空)" })
+                            appendLine()
+                            append("用户批准后，带 approved_plan_id=$planId 重新调用 spawn_agent 才会真正执行；10 分钟内有效。")
+                        }
+                    ),
+                )
+            }
+            if (approvedPlanId != null) runner.consumePlan(approvedPlanId)
 
             val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
             val outcomes = coroutineScope {

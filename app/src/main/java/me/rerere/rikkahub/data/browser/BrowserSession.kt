@@ -168,6 +168,39 @@ class BrowserSession(private val appContext: Context) {
         }.onFailure { Log.w(TAG, "screenshot failed", it) }.getOrNull()
     }
 
+    /** 缩略截图：宽 360，用于工具结果里给用户看 AI 在操作什么 */
+    suspend fun screenshotThumbnail(maxWidth: Int = 360): Bitmap? {
+        val full = screenshot() ?: return null
+        return runCatching {
+            val ratio = maxWidth.toFloat() / full.width
+            val width = maxWidth.coerceAtMost(full.width)
+            val height = (full.height * ratio).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(full, width, height, true)
+        }.getOrNull()
+    }
+
+    /** 给元素加高亮，截图里能看到 AI 点的是哪个 */
+    suspend fun highlight(selector: String): String {
+        val sel = jsonQuote(selector)
+        return jsonUnquote(
+            evaluate(
+                "(function(){try{var el=document.querySelector($sel);if(!el)return 'NOT_FOUND';" +
+                    "el.style.outline='3px solid #ff5722';el.style.outlineOffset='2px';" +
+                    "el.scrollIntoView({block:'center'});return 'OK'}catch(e){return 'ERROR:'+e}})()"
+            )
+        )
+    }
+
+    suspend fun clearHighlight(selector: String): String {
+        val sel = jsonQuote(selector)
+        return jsonUnquote(
+            evaluate(
+                "(function(){try{var el=document.querySelector($sel);if(!el)return 'NOT_FOUND';" +
+                    "el.style.outline='';el.style.outlineOffset='';return 'OK'}catch(e){return 'ERROR:'+e}})()"
+            )
+        )
+    }
+
     suspend fun goBack(): String = withContext(Dispatchers.Main) {
         val view = ensureWebView()
         if (view.canGoBack()) {

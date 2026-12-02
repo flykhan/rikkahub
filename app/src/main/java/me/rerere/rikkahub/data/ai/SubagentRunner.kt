@@ -119,6 +119,34 @@ class SubagentRunner(
         }
     }
 
+    /** 保存审批前的执行计划，返回 planId；10 分钟过期 */
+    fun savePlan(task: String, plan: String): String {
+        val id = Uuid.random().toString()
+        runCatching {
+            val dir = File(context.filesDir, PLAN_DIR).apply { mkdirs() }
+            // 顺手清掉过期计划
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > PLAN_TTL_MS }
+                ?.forEach { it.delete() }
+            File(dir, "$id.json").writeText(
+                JsonInstant.encodeToString(
+                    PlanRecord(task = task, plan = plan, createdAt = System.currentTimeMillis())
+                )
+            )
+        }
+        return id
+    }
+
+    fun loadPlan(id: String): String? = runCatching {
+        val file = File(File(context.filesDir, PLAN_DIR), "$id.json")
+        if (!file.isFile) return null
+        if (System.currentTimeMillis() - file.lastModified() > PLAN_TTL_MS) return null
+        JsonInstant.decodeFromString<PlanRecord>(file.readText()).plan
+    }.getOrNull()
+
+    fun consumePlan(id: String) {
+        runCatching { File(File(context.filesDir, PLAN_DIR), "$id.json").delete() }
+    }
+
     /** 把子代理的完整执行记录存到 files/subagent_runs/，主对话只拿到结论 */
     private fun saveSidechain(runId: String, message: UIMessage) {
         runCatching {
@@ -158,7 +186,16 @@ class SubagentRunner(
     }
 }
 
+@kotlinx.serialization.Serializable
+private data class PlanRecord(
+    val task: String,
+    val plan: String,
+    val createdAt: Long,
+)
+
 private const val SIDECHAIN_DIR = "subagent_runs"
+private const val PLAN_DIR = "subagent_plans"
+private const val PLAN_TTL_MS = 10 * 60 * 1000L
 private const val SUBAGENT_TIMEOUT_MS = 10 * 60 * 1000L
 private const val SUBAGENT_TIMEOUT_LABEL = "10 分钟"
 

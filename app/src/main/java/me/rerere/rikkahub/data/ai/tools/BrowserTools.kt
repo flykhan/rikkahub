@@ -89,7 +89,7 @@ object BrowserTools {
                         listOf(UIMessagePart.Text(title))
                     } else {
                         val text = session.readText().take(3000)
-                        listOf(
+                        val parts = mutableListOf<UIMessagePart>(
                             UIMessagePart.Text(
                                 buildString {
                                     appendLine("url: ${session.currentUrl}")
@@ -99,6 +99,8 @@ object BrowserTools {
                                 }
                             )
                         )
+                        session.screenshotThumbnail()?.let { parts.add(UIMessagePart.Image(url = it.toDataUrl())) }
+                        parts
                     }
                 }
 
@@ -130,7 +132,14 @@ object BrowserTools {
 
                 "click" -> {
                     val selector = params.string("selector") ?: error("selector is required")
-                    listOf(UIMessagePart.Text(session.click(selector)))
+                    // 先高亮再截图，用户能看到 AI 点的是哪个元素
+                    session.highlight(selector)
+                    val preview = session.screenshotThumbnail()
+                    val result = session.click(selector)
+                    session.clearHighlight(selector)
+                    val parts = mutableListOf<UIMessagePart>(UIMessagePart.Text(result))
+                    preview?.let { parts.add(UIMessagePart.Image(url = it.toDataUrl())) }
+                    parts
                 }
 
                 "type" -> {
