@@ -24,7 +24,10 @@ import me.rerere.workspace.RootfsInstallProgress
 import me.rerere.workspace.RootfsInstaller
 import me.rerere.workspace.WorkspaceBackend
 import me.rerere.workspace.WorkspaceBackgroundCommand
+import me.rerere.workspace.WorkspaceArchiveMode
+import me.rerere.workspace.WorkspaceArchiveResult
 import me.rerere.workspace.WorkspaceCommandResult
+import me.rerere.workspace.exportArchive
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceLayout
 import me.rerere.workspace.WorkspaceManager
@@ -376,6 +379,24 @@ class WorkspaceRepository(
         return runInterruptible(Dispatchers.IO) {
             backendOf(workspace).executeCommand(command, cwd, timeoutMillis, stdin)
         }
+    }
+
+    /**
+     * 导出本地工作区归档。SSH 工作区没有 rootfs 目录，不支持。
+     * 生成的文件在文件区的 .rikkahub-archive/ 下，调用方负责导出后清理。
+     */
+    suspend fun exportArchive(
+        id: String,
+        mode: WorkspaceArchiveMode,
+    ): WorkspaceArchiveResult = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh()) { "SSH workspace does not support archive export" }
+        manager.exportArchive(
+            root = workspace.root,
+            mode = mode,
+            shellCompatibilityMode = workspace.shellCompatibilityMode,
+            extraMounts = workspace.extraBindMounts(),
+        )
     }
 
     /** 在后台启动命令并立即返回, 进程的生命周期由调用方管理 */
