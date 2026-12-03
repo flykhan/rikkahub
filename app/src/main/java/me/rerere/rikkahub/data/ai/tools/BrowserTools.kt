@@ -188,15 +188,16 @@ object BrowserTools {
 
                 "click" -> {
                     val selector = params.string("selector") ?: error("selector is required")
-                    // 先高亮再截图，用户能看到 AI 点的是哪个元素
-                    session.highlight(selector)
-                    val preview = session.screenshotThumbnail()
+                    // 先拍签名再高亮：高亮会改 innerHTML，之后再拍会让每次点击都像「内容有更新」
                     val beforeUrl = session.currentUrl
                     val beforeSig = session.pageSignature()
+                    // 高亮只为了给用户看 AI 点的是哪个元素
+                    session.highlight(selector)
+                    val preview = session.screenshotThumbnail()
                     val result = session.click(selector)
-                    session.clearHighlight(selector)
                     val parts = mutableListOf<UIMessagePart>()
                     if (result == "NOT_FOUND") {
+                        session.clearHighlight(selector)
                         // 找不到就让页面自己报候选，模型不用瞎猜选择器
                         val hint = params.string("text")?.takeIf { it.isNotBlank() } ?: selector
                         val candidates = session.findCandidates(hint)
@@ -216,6 +217,8 @@ object BrowserTools {
                     } else {
                         // 点击可能触发跳转或异步渲染：先观察 1.2s，有变化再等稳定
                         val settle = session.waitAfterAction(beforeUrl, beforeSig)
+                        // 等完再清高亮：提前清会改 DOM，污染签名比对
+                        session.clearHighlight(selector)
                         parts.add(
                             UIMessagePart.Text(
                                 buildString {

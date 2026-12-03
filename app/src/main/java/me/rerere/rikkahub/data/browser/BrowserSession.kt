@@ -128,8 +128,8 @@ class BrowserSession(private val appContext: Context) {
                 super.onPageFinished(wv, finishedUrl)
                 // open() 等待期间，旧页面迟到的 finished 不能算数：否则会把上一页的标题和正文读回来
                 val stalePrevious = finishedUrl != null &&
-                    finishedUrl == staleUrlAtOpen &&
-                    finishedUrl != pendingOpenTarget
+                    sameUrl(finishedUrl, staleUrlAtOpen) &&
+                    !sameUrl(finishedUrl, pendingOpenTarget)
                 if (stalePrevious) {
                     Log.d(TAG, "ignore stale onPageFinished: $finishedUrl")
                     return
@@ -488,21 +488,38 @@ class BrowserSession(private val appContext: Context) {
                 view.layout(0, 0, width, height)
             }
             // WebView 默认是硬件加速层，直接 draw 到软件 Canvas 会得到白图；临时切软件层再画
+            // 必须 try/finally 恢复：draw 抛异常时如果停在软件层，挂着的 WebView 会一直卡
             val previousLayer = view.layerType
-            view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(Color.WHITE)
-            view.draw(canvas)
-            view.setLayerType(previousLayer, null)
-            // 画出来全是白/透明说明这张图没有内容：宁可返回 null 让上层给文字，也别扔个白块
-            if (bitmap.isBlankShot()) {
-                Log.w(TAG, "screenshot is blank (webview not attached?)")
-                null
-            } else {
-                bitmap
+            val shot = try {
+                view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(Color.WHITE)
+                view.draw(canvas)
+                // 未挂载时画出来全是白/透明，说明这张图没有内容：返回 null 让上层给文字，别扔白块。
+                // 已挂载的页面不判空白——它可能本来就是白底，误判成失败更糟
+                if (!attached && bitmap.isBlankShot()) {
+                    Log.w(TAG, "screenshot is blank (webview not attached?)")
+                    null
+                } else {
+                    bitmap
+                }
+            } finally {
+                view.setLayerType(previousLayer, null)
             }
+            shot
         }.onFailure { Log.w(TAG, "screenshot failed", it) }.getOrNull()
+    }
+
+    /** 忽略协议与尾斜杠的 URL 比较：重定向到同一地址时不该误判成「旧页面」 */
+    private fun sameUrl(a: String?, b: String?): Boolean {
+        if (a == null || b == null) return false
+        fun norm(u: String) = u.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removeSuffix("/")
+            .lowercase()
+        return norm(a) == norm(b)
     }
 
     /** 抽样 10×10 个点，全白或全透明就当没画出来 */

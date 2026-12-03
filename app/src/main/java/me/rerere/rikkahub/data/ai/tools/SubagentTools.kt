@@ -100,14 +100,22 @@ object SubagentTools {
 
     /** 侦察兵能跑 shell，但这些明显会改状态的命令直接拒 */
     private val READONLY_DENY = listOf(
-        Regex("""(^|[\s;|&(])(rm|mv|cp|chmod|chown|mkdir|touch|truncate|dd|kill|pkill|apt|apt-get|dnf|yum|apk|systemctl|service)(\s|$)"""),
-        Regex("""(?<!&)>{1,2}(?!&)"""),
-        Regex("""\btee\b"""),
-        Regex("""\bsed\s+-i"""),
-        Regex("""\bgit\s+(commit|push|merge|reset|checkout|clean|tag|stash)"""),
+        // 只认命令位置（行首或 ; | && 之后），避免 grep -rn service 这类参数被误伤
+        Regex("""(^|[;|&]\s*)(rm|mv|cp|chmod|chown|mkdir|touch|truncate|dd|kill|pkill|apt|apt-get|dnf|yum|apk|systemctl|service)\s"""),
+        // 写文件的重定向；2>/dev/null 在 guard 里先剥掉，不算写
+        Regex("""(?<!&)>{1,2}(?!&)\s*[^\s]"""),
+        // tee 只在管道或命令位置才算写
+        Regex("""(^|[;|&]\s*|\|\s*)tee\s"""),
+        Regex("""\bsed\s+(-i|--in-place)"""),
+        // git tag -l 是只读查询，不再拦 tag
+        Regex("""\bgit\s+(commit|push|merge|reset|checkout|clean|stash|restore|apply)\b"""),
+        Regex("""\bgit\s+branch\s+(-D|-d)\b"""),
         Regex("""\b(pip|pip3)\s+(install|uninstall)"""),
         Regex("""\b(npm|yarn|pnpm)\s+(i|install|add|remove)\b"""),
         Regex("""\bsudo\b"""),
+        Regex("""\b(node|python3?|perl)\s+(-e|-c|-pi)\b"""),
+        Regex("""\bfind\b.*\s-delete\b"""),
+        Regex("""\b(curl|wget)\b.*\s(-o|-O)\s"""),
     )
 
     fun create(
@@ -221,6 +229,15 @@ object SubagentTools {
             val approvedPlan = approvedPlanId
                 ?.let { runner.loadPlan(it) }
                 ?.takeIf { it.isNotBlank() }
+            // 带了 plan_id 却取不回来（过期/已用过）不能静默当没批准就执行，那等于绕过审批
+            if (approvedPlanId != null && approvedPlan == null) {
+                return@Tool listOf(
+                    UIMessagePart.Text(
+                        "PLAN_EXPIRED: 计划已过期或已被使用（有效期 10 分钟）。" +
+                            "请重新调用 spawn_agent（不带 approved_plan_id）重新出计划再批准。",
+                    ),
+                )
+            }
             val prepared = if (approvedPlan == null) {
                 requests
             } else {
@@ -228,7 +245,7 @@ object SubagentTools {
                 requests.map { request ->
                     if (request.kind == SubagentKind.WORKER) {
                         // 按 === TASK n === 分段把对应计划塞进该 worker 的任务书
-                        request.copy(task = workerTask(request.task, planSectionFor(approvedPlan, workerIndex++)))
+                        request.copy(task = workerTask(request.task, planSectionFor(approvedPlan, workerIndex++, workers.size)))
                     } else {
                         request
                     }
@@ -308,11 +325,19 @@ object SubagentTools {
         }
     }
 
-    /** 从整份计划里切出第 index 个任务的段落；没有分段标记时整份给第一个 */
-    private fun planSectionFor(plan: String, index: Int): String? {
+    /** 从整份计划里切出第 index 个任务的段落；没有分段标记时整份给，并标明需要自己挑相关段落 */
+    private fun planSectionFor(plan: String, index: Int, workerCount: Int): String? {
         val marker = "=== TASK ${index + 1} ==="
         val start = plan.indexOf(marker)
-        if (start < 0) return if (index == 0) plan.trim() else null
+        if (start < 0) {
+            return if (workerCount == 1) {
+                plan.trim()
+            } else {
+                // 参谋没按格式分段：宁可整份下发并提示，也不能让后面的人静默拿不到计划
+                "（参谋没有按 === TASK n === 分段，下面是完整计划，请只执行与你这份任务相关的部分）\n\n" +
+                    plan.trim()
+            }
+        }
         val next = plan.indexOf("=== TASK ", start + marker.length)
         return plan.substring(start + marker.length, if (next < 0) plan.length else next).trim()
     }
@@ -380,7 +405,11 @@ object SubagentTools {
                 val command = (args as? JsonObject)
                     ?.get("command")
                     ?.let { (it as? JsonPrimitive)?.contentOrNull }
-                val hit = command?.let { cmd -> READONLY_DENY.firstOrNull { it.containsMatchIn(cmd) } }
+                // 2>/dev/null、2>&1 只是丢弃输出，不是写文件；先剥掉再判，否则侦察兵大半命令跑不动
+                val sanitized = command
+                    ?.replace(Regex("""\d?>{1,2}\s*/dev/null"""), " ")
+                    ?.replace(Regex("""\d?>&\d"""), " ")
+                val hit = sanitized?.let { cmd -> READONLY_DENY.firstOrNull { it.containsMatchIn(cmd) } }
                 if (!command.isNullOrBlank() && hit != null) {
                     listOf(
                         UIMessagePart.Text(
@@ -440,9 +469,12 @@ object SubagentTools {
      * 只说不验的当场标出来，别让「我改好了」当成成功。
      */
     private fun verificationBadge(text: String): String {
-        val hasChange = listOf("改动", "修改", "新增", "创建", "created", "updated", "wrote")
+        // 「验证：未验证」里也含「验证」两个字，先认明确的否定词，别让它混成已验证
+        val explicitlyUnverified = listOf("未验证", "没有验证", "没验证", "not verified")
             .any { text.contains(it, ignoreCase = true) }
-        val hasVerify = listOf("验证", "verified", "测试通过", "构建成功", "exit code 0", "退出码 0", "wc -l")
+        val hasChange = listOf("改动：", "修改：", "新增", "创建", "created", "updated", "wrote")
+            .any { text.contains(it, ignoreCase = true) }
+        val hasVerify = !explicitlyUnverified && listOf("验证：", "已跑", "测试通过", "构建成功", "exit code 0", "退出码 0")
             .any { text.contains(it, ignoreCase = true) }
         return when {
             !hasChange -> "⚠ 回报缺少改动说明"
