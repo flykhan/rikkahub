@@ -45,6 +45,8 @@ class SubagentRunner(
         writePaths: List<String> = emptyList(),
         /** 每步结束回调：参数是已用步数和最后调用的工具；返回 false 表示用户要求停止 */
         onProgress: (suspend (steps: Int, lastTool: String?) -> Boolean)? = null,
+        /** 每轮取一次用户在运行中追加的指令，取到就插到下一轮请求里 */
+        takeInstructions: (suspend () -> List<String>)? = null,
     ): SubagentOutcome {
         val settings = settingsStore.awaitLoaded()
         val slotModelId = settings.subagent.slotModelIds.firstOrNull()
@@ -59,13 +61,21 @@ class SubagentRunner(
         val hasMcpTools = tools.any { it.name.startsWith("mcp__") }
         val systemPrompt = buildSystemPrompt(kind, writePaths, hasMcpTools)
         val params = backgroundTextGenerationParams(model, Uuid.random(), ReasoningLevel.AUTO)
+        // 运行中追加的指令留在这里，后续每轮都带着，不能只用一次
+        val injectedInstructions = mutableListOf<UIMessage>()
         val hooks = object : AgentHooks {
             override suspend fun prepareStep(messages: List<UIMessage>): StepRequest {
                 val system = (listOf(systemPrompt) + tools.map { it.systemPrompt(model, messages) })
                     .filter { it.isNotBlank() }
 
                     .joinToString("\n")
-                return StepRequest(messages = listOf(UIMessage.system(system)) + messages, params = params)
+                takeInstructions?.invoke()?.forEach { text ->
+                    injectedInstructions += UIMessage.user("用户在你运行时追加了指令：$text")
+                }
+                return StepRequest(
+                    messages = listOf(UIMessage.system(system)) + messages + injectedInstructions,
+                    params = params,
+                )
             }
 
             override suspend fun finishStep(message: UIMessage, newPartsFrom: Int): UIMessage {

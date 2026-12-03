@@ -17,6 +17,8 @@ data class SubagentRun(
     val status: SubagentRunStatus = SubagentRunStatus.RUNNING,
     val steps: Int = 0,
     val lastTool: String? = null,
+    /** 运行中追加过几条指令 */
+    val steers: Int = 0,
     val note: String? = null,
     val startedAt: Long = System.currentTimeMillis(),
     val finishedAt: Long? = null,
@@ -37,6 +39,9 @@ class SubagentRunRegistry {
 
     private val cancelled = mutableSetOf<String>()
 
+    /** 等下一次模型调用时交给子代理的追加指令 */
+    private val pendingSteer = mutableMapOf<String, MutableList<String>>()
+
     /** 最多留 20 条，超了从最旧的开始丢 */
     private val maxRuns = 20
 
@@ -54,6 +59,7 @@ class SubagentRunRegistry {
 
     fun finish(id: String, status: SubagentRunStatus, note: String?) {
         cancelled -= id
+        synchronized(pendingSteer) { pendingSteer.remove(id) }
         _runs.update { list ->
             list.map {
                 if (it.id == id) {
@@ -71,6 +77,21 @@ class SubagentRunRegistry {
     }
 
     fun isCancelled(id: String): Boolean = id in cancelled
+
+    /** 用户往运行中的子代理里追加一句话：下一次模型调用前会带进去 */
+    fun steer(id: String, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        synchronized(pendingSteer) {
+            pendingSteer.getOrPut(id) { mutableListOf() }.add(clean)
+        }
+        _runs.update { list -> list.map { if (it.id == id) it.copy(steers = it.steers + 1) else it } }
+    }
+
+    /** runner 每轮取走并清空待注入的指令 */
+    fun takeSteer(id: String): List<String> = synchronized(pendingSteer) {
+        pendingSteer.remove(id)?.toList().orEmpty()
+    }
 
     fun runsFor(groupKey: String): List<SubagentRun> = _runs.value.filter { it.groupKey == groupKey }
 }

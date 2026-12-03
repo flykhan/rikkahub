@@ -167,6 +167,7 @@ object SubagentTools {
                         registry.update(planRunId, steps, tool)
                         !registry.isCancelled(planRunId)
                     },
+                    takeInstructions = { registry.takeSteer(planRunId) },
                 )
                 registry.finish(
                     id = planRunId,
@@ -214,6 +215,7 @@ object SubagentTools {
                                         registry.update(runId, steps, tool)
                                         !registry.isCancelled(runId)
                                     },
+                                    takeInstructions = { registry.takeSteer(runId) },
                                 )
                                 registry.finish(
                                     id = runId,
