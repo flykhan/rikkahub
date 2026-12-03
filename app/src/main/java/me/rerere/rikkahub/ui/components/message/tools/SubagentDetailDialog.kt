@@ -130,9 +130,12 @@ fun SubagentDetailDialog(
 @Composable
 private fun SubagentTraceTimeline(run: SubagentRun) {
     val context = LocalContext.current
-    // steps 每步都变，用它当 key 重读最后一行快照
-    val messages = remember(run.id, run.steps, run.status) {
-        SubagentTraceStore.readLatest(context, run.id)
+    // steps 每步都变，用它当 key 重读最后一行快照；读盘放 IO 线程，别卡 UI
+    var messages by remember(run.id) { mutableStateOf<List<me.rerere.ai.ui.UIMessage>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(run.id, run.steps, run.status) {
+        messages = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            SubagentTraceStore.readLatest(context, run.id)
+        }
     }
     val codeStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
 

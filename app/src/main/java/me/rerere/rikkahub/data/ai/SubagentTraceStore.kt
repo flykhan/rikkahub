@@ -4,6 +4,8 @@ import android.content.Context
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.utils.JsonInstant
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 
 /**
@@ -21,17 +23,19 @@ object SubagentTraceStore {
 
     private val serializer = ListSerializer(UIMessage.serializer())
 
-    fun append(context: Context, runId: String, messages: List<UIMessage>) {
+    suspend fun append(context: Context, runId: String, messages: List<UIMessage>) {
         runCatching {
-            val dir = File(context.filesDir, DIR).apply { mkdirs() }
-            val file = File(dir, "$runId.jsonl")
-            if (file.length() > MAX_BYTES) return
-            val line = JsonInstant.encodeToString(serializer, messages)
-            file.appendText(line + "\n")
+            withContext(Dispatchers.IO) {
+                val dir = File(context.filesDir, DIR).apply { mkdirs() }
+                val file = File(dir, "$runId.jsonl")
+                if (file.length() > MAX_BYTES) return@withContext
+                val line = JsonInstant.encodeToString(serializer, messages)
+                file.appendText(line + "\n")
+            }
         }
     }
 
-    /** 读最后一行；运行中也能拿到当前进度，解析失败就当没有 */
+    /** 读最后一行；运行中也能拿到当前进度，解析失败就当没有（调用方自己切 IO 线程） */
     fun readLatest(context: Context, runId: String): List<UIMessage> = runCatching {
         val file = File(File(context.filesDir, DIR), "$runId.jsonl")
         if (!file.isFile) return emptyList()
