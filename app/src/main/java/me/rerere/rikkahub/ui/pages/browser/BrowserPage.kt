@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +81,7 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.ui.toast.ToastType
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.viewinterop.AndroidView
+import me.rerere.rikkahub.data.browser.BrowserAiHandoff
 import me.rerere.rikkahub.data.browser.BrowserSession
 import me.rerere.rikkahub.data.browser.BrowserSessionManager
 import org.koin.compose.koinInject
@@ -102,6 +105,7 @@ fun BrowserPage() {
     val navController = LocalNavController.current
     val toaster = LocalToaster.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val bookmarks = remember { BrowserBookmarks(context) }
     val stateStore = remember { BrowserStateStore(context) }
@@ -436,13 +440,34 @@ fun BrowserPage() {
                     showMenu = false
                     showDownloads = true
                 }
-                BrowserMenuItem("让 AI 处理此页", HugeIcons.MagicWand01) {
+                BrowserMenuItem(
+                    "让 AI 处理此页",
+                    HugeIcons.MagicWand01,
+                    supporting = "抓正文，回对话直接发送",
+                ) {
                     showMenu = false
                     if (address.isBlank()) {
                         toaster.show("先打开一个页面", type = ToastType.Warning)
                     } else {
-                        clipboard.setText(AnnotatedString(address))
-                        toaster.show("已复制网页地址，回到对话里让 AI 处理", type = ToastType.Success)
+                        val pageUrl = address
+                        val pageTitle = tabs[currentTab].title
+                        toaster.show("正在把页面交给 AI…")
+                        scope.launch {
+                            val raw = runCatching { session.readText() }.getOrNull().orEmpty().trim()
+                            val body = if (raw.length > BrowserAiHandoff.MAX_TEXT_CHARS) {
+                                raw.take(BrowserAiHandoff.MAX_TEXT_CHARS) + "\n…（正文过长，已截断）"
+                            } else {
+                                raw
+                            }
+                            BrowserAiHandoff.offer(
+                                BrowserAiHandoff.Payload(
+                                    url = pageUrl,
+                                    title = pageTitle,
+                                    text = body,
+                                )
+                            )
+                            navController.popBackStack()
+                        }
                     }
                 }
                 BrowserMenuItem("浏览器设置", HugeIcons.Settings03) {

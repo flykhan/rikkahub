@@ -64,6 +64,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.hugeicons.HugeIcons
@@ -74,6 +75,7 @@ import me.rerere.hugeicons.stroke.MessageAdd01
 import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.Share04
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.browser.BrowserAiHandoff
 import me.rerere.rikkahub.data.datastore.ChatScrollMode
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
@@ -168,6 +170,14 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     // 处理传入的 files 和 text 参数，和草稿的先后由 VM 决定
     LaunchedEffect(files, text) {
         vm.applyIncomingContent(files, text?.base64Decode())
+    }
+
+    // 内置浏览器「让 AI 处理此页」交接：退回对话后直接把页面内容发出去，不用用户粘贴
+    val pendingBrowserHandoff by BrowserAiHandoff.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingBrowserHandoff) {
+        val payload = pendingBrowserHandoff ?: return@LaunchedEffect
+        if (!BrowserAiHandoff.consume(payload)) return@LaunchedEffect
+        vm.handleMessageSend(listOf(UIMessagePart.Text(payload.toMessage())))
     }
 
     val chatListState = rememberLazyListState()
