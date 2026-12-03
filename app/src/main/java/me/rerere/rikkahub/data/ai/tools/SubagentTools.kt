@@ -49,7 +49,7 @@ internal fun subagentToolSchema(): InputSchema = InputSchema.Obj(
                 putJsonObject("properties") {
                     putJsonObject("kind") {
                         put("type", "string")
-                        put("description", "子任务类型：explore 只读侦察 / plan 只读方案 / worker 可写 / general 兜底")
+                        put("description", "子任务类型：explore 只读侦察（可跑只读 shell）/ plan 只读方案 / worker 可写执行 / general 兜底")
                         putJsonArray("enum") {
                             add(JsonPrimitive("explore"))
                             add(JsonPrimitive("plan"))
@@ -86,14 +86,28 @@ object SubagentTools {
 
     const val NAME = "spawn_agent"
 
-    /** explore / plan 不给这些会改状态或执行命令的工具 */
+    /** explore / plan 不给这些会改状态的工具；shell 另走只读守卫，允许 grep/find 这类命令 */
     private val WRITE_TOOL_NAMES = setOf(
         "workspace_write_file",
         "workspace_edit_file",
-        "workspace_shell",
         "workspace_shell_output",
         "workspace_shell_kill",
         "spawn_agent",
+    )
+
+    /** 子代理一律不给浏览器：全局只有一个 WebView 会话，两个 worker 并行会互相踩页面 */
+    private const val BROWSER_TOOL_NAME = "browser"
+
+    /** 侦察兵能跑 shell，但这些明显会改状态的命令直接拒 */
+    private val READONLY_DENY = listOf(
+        Regex("""(^|[\s;|&(])(rm|mv|cp|chmod|chown|mkdir|touch|truncate|dd|kill|pkill|apt|apt-get|dnf|yum|apk|systemctl|service)(\s|$)"""),
+        Regex("""(?<!&)>{1,2}(?!&)"""),
+        Regex("""\btee\b"""),
+        Regex("""\bsed\s+-i"""),
+        Regex("""\bgit\s+(commit|push|merge|reset|checkout|clean|tag|stash)"""),
+        Regex("""\b(pip|pip3)\s+(install|uninstall)"""),
+        Regex("""\b(npm|yarn|pnpm)\s+(i|install|add|remove)\b"""),
+        Regex("""\bsudo\b"""),
     )
 
     fun create(
@@ -106,15 +120,22 @@ object SubagentTools {
     ): Tool = Tool(
         name = NAME,
         description = """
-            把一个完整子任务派给独立子代理执行。子代理有自己的上下文，看不到当前对话历史，
-            只会看到你写的 task；它跑完后只把结论返回，中间过程不占用当前上下文。
-            适用：需要大量搜索/阅读的资料调研、独立的代码修改、需要反复试错的执行任务。
-            子代理的工具调用不需要你或用户再审批（worker 的写入限定在 write_paths 内）。
+            你是队长，负责派活和汇总，不亲自下场做具体操作。子代理有独立上下文，看不到当前对话，
+            只看到你写的 task；跑完只把结论交回来，中间过程不占你的上下文。
+            角色分工：
+            - explore 侦察兵：只读调研，可以跑只读 shell（grep/find/cat 等），适合查代码、查文档、摸清结构。
+            - worker 士兵：真正动手的人，有 shell 和读写权限，只能改 write_paths 内的文件。
+            第一次派 worker 会先由参谋出计划、等用户批准；批准后带 approved_plan_id 重新调用才执行，
+            执行时计划正文会一起写进它的任务书。
+            - plan 参谋：单独用是让参谋只出计划；worker 的审批流程已经包含这一步，一般不用手派。
+            - general 兜底：不确定类型时的默认选项。
+            子代理拿不到 browser（全局只有一个浏览器会话，多个子代理并行会互相踩页面）和 MCP 服务器工具。
+            子代理的工具调用不需要审批，worker 的写入由 write_paths 兜住。
             不适用：一句话能答的、需要和用户来回确认的。
             tasks 里的每个元素：
             - kind: explore（只读侦察）/ plan（只读方案）/ worker（可写）/ general（兜底）
-            - task: 任务描述，越具体越好
-            - write_paths: kind=worker 时的可写路径前缀，例如 ['/workspace/src']；超出范围的写入会被拒绝
+            - task: 任务描述，越具体越好，写清验收标准
+            - write_paths: kind=worker 时必填，可写路径前缀，例如 ['/workspace/src']；超出范围会被拒绝，多个 worker 之间不能重叠
             - max_turns: 可选，轮次上限，侦察/核查类任务建议 12-20，8 轮往往跑不完
         """.trimIndent().replace("\n", " "),
         parameters = { subagentToolSchema() },
@@ -156,14 +177,14 @@ object SubagentTools {
                 )
             }
 
-            // 计划闸门：worker 且没带批准 id → 先出计划，等用户批准
+            // 计划闸门：只要有 worker 且没带批准 id → 先出计划，等用户批准
+            // 多个 worker 必须逐个出计划，不能只规划第一个、其余直接放行
             val needsPlan = workers.isNotEmpty() && approvedPlanId == null
             if (needsPlan) {
-                val target = workers.first()
-                val planRunId = registry.start(groupKey, "plan", target.task)
+                val planRunId = registry.start(groupKey, "plan", workers.first().task)
                 val planOutcome = runner.run(
                     kind = SubagentKind.PLAN,
-                    task = "为下面任务写一份执行计划（只写计划，不要动手执行）：\n${target.task}",
+                    task = buildPlanRequest(workers),
                     tools = toolsFor(SubagentKind.PLAN, parentTools, sandboxOnly),
                     maxTurns = 8,
                     onProgress = { steps, tool ->
@@ -181,7 +202,7 @@ object SubagentTools {
                     },
                     note = planOutcome.error,
                 )
-                val planId = runner.savePlan(target.task, planOutcome.text)
+                val planId = runner.savePlan(workers.joinToString("\n") { it.task }, planOutcome.text)
                 return@Tool listOf(
                     UIMessagePart.Text(
                         buildString {
@@ -195,11 +216,28 @@ object SubagentTools {
                     ),
                 )
             }
-            if (approvedPlanId != null) runner.consumePlan(approvedPlanId)
+            // 批准的计划必须真正交给 worker。原来这里只 consume（删文件），计划正文被丢掉，
+            // 用户批完等于白看：worker 拿到的还是最初那句任务描述。
+            val approvedPlan = approvedPlanId
+                ?.let { runner.loadPlan(it) }
+                ?.takeIf { it.isNotBlank() }
+            val prepared = if (approvedPlan == null) {
+                requests
+            } else {
+                var workerIndex = 0
+                requests.map { request ->
+                    if (request.kind == SubagentKind.WORKER) {
+                        // 按 === TASK n === 分段把对应计划塞进该 worker 的任务书
+                        request.copy(task = workerTask(request.task, planSectionFor(approvedPlan, workerIndex++)))
+                    } else {
+                        request
+                    }
+                }
+            }
 
             val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
             val outcomes = coroutineScope {
-                requests.map { request ->
+                prepared.map { request ->
                     async {
                         semaphore.withPermit {
                             val runId = registry.start(
@@ -239,6 +277,8 @@ object SubagentTools {
                 }.awaitAll()
             }
 
+            // 计划一直留到这批 worker 全部跑完，中途失败还能原样重派；跑完再删
+            if (approvedPlanId != null) runner.consumePlan(approvedPlanId)
             listOf(UIMessagePart.Text(render(outcomes)))
         },
     )
@@ -249,6 +289,45 @@ object SubagentTools {
         val writePaths: List<String>,
         val maxTurns: Int?,
     )
+
+    /**
+     * 一次给所有 worker 出计划。参谋（plan 子代理）按 === TASK n === 分段输出，
+     * 批准后按同一格式切回去，一段对应一个执行者。
+     */
+    private fun buildPlanRequest(workers: List<SubagentRequest>): String = buildString {
+        appendLine("为下面 ${workers.size} 个执行任务各写一份执行计划（只写计划，不要动手执行）。")
+        appendLine("严格按格式输出：每个任务前单独一行写 === TASK <序号> ===，序号从 1 开始；")
+        appendLine("正文写：分步动作、涉及的文件路径、验收方式（跑什么命令看什么结果）、风险和需要用户确认的点。")
+        workers.forEachIndexed { index, worker ->
+            appendLine()
+            appendLine("=== TASK ${index + 1} ===")
+            appendLine("任务：${worker.task}")
+            if (worker.writePaths.isNotEmpty()) {
+                appendLine("可写路径：${worker.writePaths.joinToString(", ")}")
+            }
+        }
+    }
+
+    /** 从整份计划里切出第 index 个任务的段落；没有分段标记时整份给第一个 */
+    private fun planSectionFor(plan: String, index: Int): String? {
+        val marker = "=== TASK ${index + 1} ==="
+        val start = plan.indexOf(marker)
+        if (start < 0) return if (index == 0) plan.trim() else null
+        val next = plan.indexOf("=== TASK ", start + marker.length)
+        return plan.substring(start + marker.length, if (next < 0) plan.length else next).trim()
+    }
+
+    /** worker 的任务书 = 原任务 + 用户已批准的计划 */
+    private fun workerTask(task: String, planSection: String?): String = buildString {
+        append(task.trim())
+        if (!planSection.isNullOrBlank()) {
+            appendLine()
+            appendLine()
+            appendLine("---")
+            appendLine("用户已批准的执行计划（按它执行；和上面的任务描述冲突时以计划为准，并在回报里说明）")
+            appendLine(planSection.trim())
+        }
+    }
 
     private fun findWritePathConflict(workers: List<SubagentRequest>): String? {
         val all = workers.flatMap { worker -> worker.writePaths.map { it.trimEnd('/') } }
@@ -270,8 +349,10 @@ object SubagentTools {
         sandboxOnly: Boolean,
         writePaths: List<String> = emptyList(),
     ): List<Tool> {
-        // ask_user 要人回答，子代理没人理，直接不给
-        val withoutSelf = parentTools.filter { it.name != NAME && it.name != ASK_USER_TOOL_NAME }
+        // ask_user 要人回答，子代理没人理，直接不给；browser 是全局单会话，多子代理并行会串台
+        val withoutSelf = parentTools.filter {
+            it.name != NAME && it.name != ASK_USER_TOOL_NAME && it.name != BROWSER_TOOL_NAME
+        }
         // 默认把 MCP 服务器工具摘掉：子代理只在手机沙箱里干活，不会把 /workspace 当成服务器目录
         val scoped = if (sandboxOnly) withoutSelf.filter { !it.name.startsWith("mcp__") } else withoutSelf
         val allowed = when (kind) {
@@ -279,9 +360,39 @@ object SubagentTools {
                 scoped.filter { it.name !in WRITE_TOOL_NAMES }
             SubagentKind.WORKER, SubagentKind.GENERAL -> scoped
         }
+        // 侦察/规划可以跑 shell，但只能是只读命令
+        val guarded = if (kind == SubagentKind.EXPLORE || kind == SubagentKind.PLAN) {
+            allowed.map { it.withReadonlyShellGuard() }
+        } else {
+            allowed
+        }
         // 子代理没有审批界面：需要审批的工具在这里标成 Pending 就等于永远跑不了，所以一律自动放行。
         // worker 的写入范围由下面的路径守卫兜住，越界直接返回错误而不是执行。
-        return allowed.map { tool -> tool.withAutoApproval(kind, writePaths) }
+        return guarded.map { tool -> tool.withAutoApproval(kind, writePaths) }
+    }
+
+    /** 侦察/规划用的 shell：只读放行，命中写操作直接返回 READONLY_VIOLATION */
+    private fun Tool.withReadonlyShellGuard(): Tool {
+        if (name != "workspace_shell") return this
+        return copy(
+            needsApproval = { false },
+            execute = { args ->
+                val command = (args as? JsonObject)
+                    ?.get("command")
+                    ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                val hit = command?.let { cmd -> READONLY_DENY.firstOrNull { it.containsMatchIn(cmd) } }
+                if (!command.isNullOrBlank() && hit != null) {
+                    listOf(
+                        UIMessagePart.Text(
+                            "READONLY_VIOLATION: 侦察/规划子代理只能跑只读命令，这条会改状态：$command\n" +
+                                "需要动手改文件请让队长派 worker（带 write_paths）。",
+                        ),
+                    )
+                } else {
+                    this@withReadonlyShellGuard.execute(args)
+                }
+            },
+        )
     }
 
     private fun Tool.withAutoApproval(kind: SubagentKind, writePaths: List<String>): Tool {
@@ -315,9 +426,28 @@ object SubagentTools {
                 appendLine("## ${outcome.kind.name.lowercase()} · ${outcome.task.take(60)}")
                 appendLine("ok=${outcome.ok} steps=${outcome.steps}${outcome.runId?.let { " run=$it" }.orEmpty()}")
                 outcome.error?.let { appendLine("note: $it") }
+                if (outcome.kind == SubagentKind.WORKER) {
+                    appendLine(verificationBadge(outcome.text))
+                }
                 appendLine()
                 append(outcome.text.ifBlank { "(无输出)" })
             }
+        }
+    }
+
+    /**
+     * worker 回报契约：改动要点 / 验证证据 / 遗留问题。
+     * 只说不验的当场标出来，别让「我改好了」当成成功。
+     */
+    private fun verificationBadge(text: String): String {
+        val hasChange = listOf("改动", "修改", "新增", "创建", "created", "updated", "wrote")
+            .any { text.contains(it, ignoreCase = true) }
+        val hasVerify = listOf("验证", "verified", "测试通过", "构建成功", "exit code 0", "退出码 0", "wc -l")
+            .any { text.contains(it, ignoreCase = true) }
+        return when {
+            !hasChange -> "⚠ 回报缺少改动说明"
+            !hasVerify -> "⚠ 未提供验证证据：改完请至少跑一次 ls/cat/构建，把结果贴回来"
+            else -> "✓ 改动与验证都有交代"
         }
     }
 }

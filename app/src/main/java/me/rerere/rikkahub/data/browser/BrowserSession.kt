@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -285,6 +286,81 @@ class BrowserSession(private val appContext: Context) {
     suspend fun scroll(dy: Int): String = jsonUnquote(
         evaluate("(function(){try{window.scrollBy(0,$dy);return String(window.scrollY)}catch(e){return 'ERROR:'+e}})()")
     )
+
+    /**
+     * 等页面安定：readyState 就绪 + DOM 签名连续两次一致（至少 400ms）。
+     * 点击/提交之后用它替换「立刻读页面」，否则读到的还是旧 DOM。
+     */
+    suspend fun waitSettled(timeoutMillis: Long = 3_000L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        var last = ""
+        var stableSince = 0L
+        while (System.currentTimeMillis() < deadline) {
+            val sig = jsonUnquote(
+                evaluate(
+                    "(function(){var d=document;return (d.readyState||'')+'|'+(d.body?d.body.innerHTML.length:0)+'|'+location.href})()"
+                )
+            )
+            if (sig.startsWith("ERROR")) return false
+            if (sig == last) {
+                if (stableSince == 0L) stableSince = System.currentTimeMillis()
+                if (System.currentTimeMillis() - stableSince >= 400L) return true
+            } else {
+                last = sig
+                stableSince = 0L
+            }
+            delay(250)
+        }
+        return false
+    }
+
+    suspend fun exists(selector: String): Boolean = jsonUnquote(
+        evaluate(
+            "(function(){try{return document.querySelector(${jsonQuote(selector)})?'true':'false'}catch(e){return 'false'}})()"
+        )
+    ) == "true"
+
+    /** 等某个元素出现，最多 timeoutMillis */
+    suspend fun waitFor(selector: String, timeoutMillis: Long = 8_000L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            if (exists(selector)) return true
+            delay(250)
+        }
+        return false
+    }
+
+    /** 提交表单：元素本身是 form，或通过 form 属性归属某个 form */
+    suspend fun submit(selector: String): String = jsonUnquote(
+        evaluate(
+            "(function(){try{var el=document.querySelector(${jsonQuote(selector)});if(!el)return 'NOT_FOUND';" +
+                "var f=el.tagName==='FORM'?el:el.form;if(!f)return 'NO_FORM';" +
+                "if(f.requestSubmit)f.requestSubmit();else f.submit();return 'OK'}catch(e){return 'ERROR:'+e}})()"
+        )
+    )
+
+    /** click 找不到时按可见文本找候选元素，返回 "选择器 :: 文本"，别让模型瞎猜 */
+    suspend fun findCandidates(text: String, limit: Int = 5): List<String> {
+        if (text.isBlank()) return emptyList()
+        val raw = jsonUnquote(
+            evaluate(
+                "(function(){try{var t=${jsonQuote(text)};var out=[];" +
+                    "var all=document.querySelectorAll('a,button,input,[role=button],li,span,div');" +
+                    "for(var i=0;i<all.length&&out.length<$limit;i++){var el=all[i];" +
+                    "var s=((el.innerText||el.value||'')+'').trim().replace(/\\s+/g,' ');" +
+                    "if(!s||s.length>80||s.indexOf(t)<0)continue;" +
+                    "var p=el.tagName.toLowerCase();" +
+                    "if(el.id)p+='#'+el.id;" +
+                    "else if(el.className&&typeof el.className==='string'&&el.className.trim())p+='.'+el.className.trim().split(/\\s+/)[0];" +
+                    "out.push(p+' :: '+s.slice(0,60))}" +
+                    "return JSON.stringify(out)}catch(e){return '[]'}})()"
+            )
+        )
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getString(it) }
+        }.getOrDefault(emptyList())
+    }
 
     /** 页面尺寸 */
     suspend fun pageSize(): Pair<Int, Int> = withContext(Dispatchers.Main) {
