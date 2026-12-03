@@ -200,6 +200,7 @@ object SubagentTools {
                         !registry.isCancelled(planRunId)
                     },
                     takeInstructions = { registry.takeSteer(planRunId) },
+                    runId = planRunId,
                 )
                 registry.finish(
                     id = planRunId,
@@ -287,6 +288,7 @@ object SubagentTools {
                                         !registry.isCancelled(runId)
                                     },
                                     takeInstructions = { registry.takeSteer(runId) },
+                                    runId = runId,
                                 )
                                 registry.finish(
                                     id = runId,
