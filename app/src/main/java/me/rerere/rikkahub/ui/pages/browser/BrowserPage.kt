@@ -350,6 +350,15 @@ fun BrowserPage() {
         ) {
             if (hasPage) {
                 Column(modifier = Modifier.fillMaxSize()) {
+                    if (session.aiAction != null || session.aiPaused) {
+                        AiOperatingBar(
+                            action = session.aiAction,
+                            paused = session.aiPaused,
+                            onToggle = {
+                                if (session.aiPaused) session.resumeAi() else session.pauseAi()
+                            },
+                        )
+                    }
                     if (session.isLoading) {
                         LinearProgressIndicator(
                             progress = { session.progress },
@@ -778,4 +787,60 @@ private fun normalizeAddress(raw: String, engine: String): String {
         trimmed.contains('.') && !trimmed.contains(' ') -> "https://$trimmed"
         else -> searchBase
     }
+}
+
+/** 浏览器页顶部的「AI 正在操作」提示条 */
+@Composable
+private fun AiOperatingBar(
+    action: String?,
+    paused: Boolean,
+    onToggle: () -> Unit,
+) {
+    Surface(
+        color = if (paused) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        },
+        contentColor = if (paused) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (paused) "已暂停 AI 操作" else "AI 正在操作 · ${actionLabel(action)}",
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onToggle) {
+                Text(
+                    text = if (paused) "继续" else "停止",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}
+
+private fun actionLabel(action: String?): String = when (action) {
+    "open" -> "打开网页"
+    "read" -> "读取页面"
+    "html" -> "读取源码"
+    "click" -> "点击"
+    "type" -> "填表"
+    "scroll" -> "滚动"
+    "screenshot" -> "截图"
+    "back" -> "后退"
+    "reload" -> "刷新"
+    "close" -> "清空页面"
+    "status" -> "查看状态"
+    else -> action.orEmpty()
 }

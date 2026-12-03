@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.browser.BrowserSession
 import me.rerere.rikkahub.data.browser.BrowserSessionManager
 import java.io.ByteArrayOutputStream
 
@@ -83,7 +84,25 @@ object BrowserTools {
             val params = input.jsonObject
             val action = params.string("action") ?: error("action is required")
             val session = manager.session()
-            when (action) {
+            if (!session.beginAiAction(action)) {
+                return@Tool listOf(
+                    UIMessagePart.Text("PAUSED: 用户在浏览器里暂停了 AI 操作，等用户点「继续」后再试。"),
+                )
+            }
+            try {
+                runAction(session, action, params)
+            } finally {
+                session.endAiAction()
+            }
+        },
+    )
+
+    private suspend fun runAction(
+        session: BrowserSession,
+        action: String,
+        params: JsonObject,
+    ): List<UIMessagePart> {
+        return when (action) {
                 "open" -> {
                     val url = normalizeUrl(params.string("url") ?: error("url is required"))
                     val title = session.open(url)
@@ -176,9 +195,8 @@ object BrowserTools {
                 )
 
                 else -> listOf(UIMessagePart.Text("UNKNOWN_ACTION: $action"))
-            }
-        },
-    )
+        }
+    }
 
     private fun normalizeUrl(raw: String): String {
         val trimmed = raw.trim()

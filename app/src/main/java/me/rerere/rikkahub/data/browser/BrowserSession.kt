@@ -378,6 +378,35 @@ class BrowserSession(private val appContext: Context) {
         "OK"
     }
 
+    // —— AI 操作状态：浏览器页顶部据此显示提示条 ——
+    /** 非空 = AI 正在操作，值是当前动作（open / click / type ...） */
+    var aiAction by mutableStateOf<String?>(null)
+        private set
+
+    /** 用户点了「停止」：AI 的 browser 工具会被拒绝，直到用户点「继续」 */
+    var aiPaused by mutableStateOf(false)
+        private set
+
+    fun beginAiAction(action: String): Boolean {
+        if (aiPaused) return false
+        aiAction = action
+        return true
+    }
+
+    fun endAiAction() {
+        aiAction = null
+    }
+
+    fun pauseAi() {
+        aiPaused = true
+        aiAction = null
+        webView?.stopLoading()
+    }
+
+    fun resumeAi() {
+        aiPaused = false
+    }
+
     fun close() {
         val action = {
             webView?.let { view ->

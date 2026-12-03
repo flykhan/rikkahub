@@ -113,31 +113,27 @@ worker 一被派出就直接改文件。
 
 ## 三、浏览器与 AI 的实时联动
 
-### 现状
-AI 的浏览器是 headless，你只看到工具记录。可见的 BrowserPage 与 AI 会话是两个实例，仅共享 Cookie。
+### 现状（2026-12-03 已改造）
 
-### 方案（OpenMinis 是「可接管的多标签」，我们做轻量版）
+**已改成一份 WebView**：浏览器页和 `browser` 工具用的是同一个 `BrowserSession`。
+用户在浏览器页看到的就是 AI 正在操作的页面，登录态、表单、滚动位置、SPA 内存态天然一致。
 
-**A. 截图联动（核心）**
-- 每次 `browser` 工具执行后截图，缩到 300px 宽
-- 存 `files/browser_snapshots/<toolCallId>.png`，保留最近 100 张
-- 工具结果带 `snapshot` 路径，聊天工具卡片渲染缩略图，点开放大
+- `BrowserSession` 持有一个 `FrameLayout` 容器，页面打开时挂进 Compose，关掉时容器留在 session 里、WebView 不销毁
+- 状态（url／标题／进度／前进后退）用 compose state 暴露，地址栏和工具读同一份
+- 打开第三方 cookie、允许混合内容，`target=_blank` 在本页打开
+- `browser` 工具的 `close` 是 `reset()`：只清页面，不销毁 WebView
 
-**B. 元素高亮**
-- click/type 前注入 JS：目标元素加 `outline: 3px solid #ff5722`，截图后再执行
-- 每次多约 200ms，但能看到 AI 点了哪里
+改造前的问题是两个独立 WebView 只共享 Cookie：你在 Bing 上，AI 在豆包上；你登录了，AI 那边还是未登录。
 
-**C. 接管（OpenMinis 的「随时接管」）**
-- 工具卡片上的截图点击 → 打开 BrowserPage 并加载同一个 URL
-- 用户可以在那里继续操作（Cookie 共享，登录态通用）
-- 不做共享 WebView 实例（技术上不可能同时挂两处）
+### 还能补的
+
+- **AI 操作时同步打开浏览器页**：现在要用户自己点开才会看到（可做「自动显示」开关）
+- **AI 正在操作的提示**：浏览器页顶部一条细提示条（「AI 正在操作」+ 停止按钮）
+- **多标签**：目前 UI 有标签页列表但底层仍是一个 WebView（切标签 = loadUrl），要真多标签得改成 WebView 池
 
 ### 工作量
-2-3 天。
 
-### 决策点
-- 缩略图存本地并定期清理？建议存，保留 100 张。
-- 高亮做不做？建议做，调试 AI 行为最直观。
+已完成约 1 天（含顶部「AI 正在操作」提示条 + 停止/继续）。剩余自动显示约半天，真多标签 2-3 天。
 
 ---
 
