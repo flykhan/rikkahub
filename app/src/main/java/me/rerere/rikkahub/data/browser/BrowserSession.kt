@@ -4,38 +4,92 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 private const val TAG = "BrowserSession"
 
 /**
- * 一个无界面的 WebView 会话。
+ * 应用级浏览器会话：**同一个 WebView 既给用户看，也给 AI 操作**。
  *
- * 用 Application context 创建，不依赖 Activity，所以 AI 在后台也能操作页面。
- * 所有 WebView 调用都必须发生在主线程，这里统一用 [Dispatchers.Main] 切换。
+ * 之前是「用户一个 WebView、AI 一个隐藏 WebView」，只能靠 CookieManager 共享登录态，
+ * 页面内容、滚动位置、表单、SPA 内存态都不共享，因此 AI 看到的和你看到的经常不是一页。
+ * 现在改成一份实例：浏览器页打开时把它挂进 Compose，关掉时容器仍留在这里、WebView 不销毁，
+ * AI 继续在这个页面上干活，下次进来还是那一页。
+ *
+ * 所有 WebView 调用都必须在主线程，这里统一用 [Dispatchers.Main] 切换。
  */
 class BrowserSession(private val appContext: Context) {
 
+    data class DownloadRequest(
+        val url: String,
+        val userAgent: String,
+        val contentDisposition: String,
+        val mimeType: String,
+    )
+
+    /** 承载 WebView 的容器：UI 打开时交给 Compose，关掉时容器回到这里，WebView 保持存活 */
+    val container: FrameLayout by lazy {
+        FrameLayout(appContext).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+    }
+
     private var webView: WebView? = null
+    private val pageFinishedWaiters = mutableListOf<CancellableContinuation<String>>()
+    private var downloadHandler: ((DownloadRequest) -> Unit)? = null
 
-    var currentUrl: String = ""
+    // —— 同一份状态，UI 和工具都读它 ——
+    var url by mutableStateOf("")
+        private set
+    var pageTitle by mutableStateOf("")
+        private set
+    var isLoading by mutableStateOf(false)
+        private set
+    var progress by mutableFloatStateOf(0f)
+        private set
+    var canGoBack by mutableStateOf(false)
+        private set
+    var canGoForward by mutableStateOf(false)
         private set
 
-    var title: String = ""
-        private set
+    val currentUrl: String get() = url
+    val title: String get() = pageTitle
+
+    fun setDownloadHandler(handler: ((DownloadRequest) -> Unit)?) {
+        downloadHandler = handler
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun ensureWebView(): WebView {
+    fun ensureView(): WebView {
         webView?.let { return it }
         val view = WebView(appContext)
+        view.setBackgroundColor(Color.WHITE)
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -45,58 +99,151 @@ class BrowserSession(private val appContext: Context) {
             builtInZoomControls = false
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = true
-            // 站点内容给模型看到的是数据，不允许它自己弹窗
+            // 站点内容给模型看到的是数据，不允许它自己弹窗；target=_blank 也在本页打开
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
+            // 不少站点的主资源是 http，混用会被直接拦掉
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            // 登录态常常在 iframe 里种，第三方 cookie 关掉的话「登了等于没登」
+            setAcceptThirdPartyCookies(view, true)
+        }
+
         view.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                currentUrl = url.orEmpty()
-                title = view?.title.orEmpty()
+            override fun onPageStarted(wv: WebView?, startedUrl: String?, favicon: Bitmap?) {
+                super.onPageStarted(wv, startedUrl, favicon)
+                startedUrl?.takeIf { it != "about:blank" }?.let { url = it }
+                isLoading = true
+                syncNavState()
+            }
+
+            override fun onPageFinished(wv: WebView?, finishedUrl: String?) {
+                super.onPageFinished(wv, finishedUrl)
+                finishedUrl?.takeIf { it != "about:blank" }?.let { url = it }
+                pageTitle = wv?.title.orEmpty()
+                isLoading = false
+                progress = 0f
+                syncNavState()
+                drainPageFinished(pageTitle)
+            }
+
+            override fun onReceivedError(
+                wv: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?,
+            ) {
+                if (request?.isForMainFrame == true) {
+                    isLoading = false
+                    drainPageFinished("LOAD_ERROR: ${error?.description}")
+                }
+            }
+
+            override fun doUpdateVisitedHistory(wv: WebView?, visitedUrl: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(wv, visitedUrl, isReload)
+                visitedUrl?.takeIf { it != "about:blank" }?.let { url = it }
+                syncNavState()
+            }
+
+            override fun shouldOverrideUrlLoading(
+                wv: WebView?,
+                request: WebResourceRequest?,
+            ): Boolean = false
+        }
+
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(wv: WebView?, newProgress: Int) {
+                progress = newProgress / 100f
+                isLoading = newProgress < 100
+            }
+
+            override fun onReceivedTitle(wv: WebView?, title: String?) {
+                super.onReceivedTitle(wv, title)
+                pageTitle = title.orEmpty()
             }
         }
+
+        view.setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+            downloadHandler?.invoke(
+                DownloadRequest(downloadUrl, userAgent, contentDisposition, mimeType)
+            )
+        }
+
+        container.addView(
+            view,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
         webView = view
         return view
     }
 
-    /** 打开 URL，等待 onPageFinished；超时抛异常 */
-    suspend fun open(url: String, timeoutMillis: Long = 20_000L): String = withContext(Dispatchers.Main) {
-        val view = ensureWebView()
-        withTimeout(timeoutMillis) {
-            suspendCancellableCoroutine { continuation ->
-                view.webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(wv: WebView?, finishedUrl: String?) {
-                        currentUrl = finishedUrl.orEmpty()
-                        title = wv?.title.orEmpty()
-                        if (continuation.isActive) continuation.resume(title)
-                    }
+    private fun syncNavState() {
+        val view = webView ?: return
+        canGoBack = view.canGoBack()
+        canGoForward = view.canGoForward()
+    }
 
-                    override fun onReceivedError(
-                        wv: WebView?,
-                        request: android.webkit.WebResourceRequest?,
-                        error: android.webkit.WebResourceError?,
-                    ) {
-                        if (request?.isForMainFrame == true && continuation.isActive) {
-                            continuation.resume("LOAD_ERROR: ${error?.description}")
-                        }
-                    }
+    private fun drainPageFinished(result: String) {
+        if (pageFinishedWaiters.isEmpty()) return
+        val waiters = pageFinishedWaiters.toList()
+        pageFinishedWaiters.clear()
+        waiters.forEach { if (it.isActive) it.resume(result) }
+    }
+
+    /** 打开 URL，等待 onPageFinished；超时返回 TIMEOUT，加载失败返回 LOAD_ERROR: ... */
+    suspend fun open(target: String, timeoutMillis: Long = 25_000L): String =
+        withContext(Dispatchers.Main) {
+            val view = ensureView()
+            withTimeoutOrNull(timeoutMillis) {
+                suspendCancellableCoroutine<String> { continuation ->
+                    pageFinishedWaiters.add(continuation)
+                    continuation.invokeOnCancellation { pageFinishedWaiters.remove(continuation) }
+                    view.loadUrl(target)
                 }
-                view.loadUrl(url)
-            }
+            } ?: "TIMEOUT"
         }
+
+    /** UI 直接导航（不等待） */
+    fun loadUrl(target: String) {
+        url = if (target == "about:blank") "" else target
+        if (target == "about:blank") {
+            pageTitle = ""
+            isLoading = false
+            progress = 0f
+        }
+        ensureView().loadUrl(target)
+    }
+
+    fun reloadPage() {
+        ensureView().reload()
+    }
+
+    fun goBackPage() {
+        val view = ensureView()
+        if (view.canGoBack()) view.goBack()
+    }
+
+    fun goForwardPage() {
+        val view = ensureView()
+        if (view.canGoForward()) view.goForward()
     }
 
     /** 执行 JS 并返回结果（WebView 会给 JSON 字符串） */
-    suspend fun evaluate(script: String, timeoutMillis: Long = 15_000L): String = withContext(Dispatchers.Main) {
-        val view = ensureWebView()
-        withTimeout(timeoutMillis) {
-            suspendCancellableCoroutine { continuation ->
-                view.evaluateJavascript(script) { result ->
-                    if (continuation.isActive) continuation.resume(result ?: "")
+    suspend fun evaluate(script: String, timeoutMillis: Long = 15_000L): String =
+        withContext(Dispatchers.Main) {
+            val view = ensureView()
+            withTimeoutOrNull(timeoutMillis) {
+                suspendCancellableCoroutine<String> { continuation ->
+                    view.evaluateJavascript(script) { result ->
+                        if (continuation.isActive) continuation.resume(result ?: "")
+                    }
                 }
-            }
+            } ?: ""
         }
-    }
 
     /** 当前页面正文 */
     suspend fun readText(): String = evaluate(
@@ -141,21 +288,21 @@ class BrowserSession(private val appContext: Context) {
 
     /** 页面尺寸 */
     suspend fun pageSize(): Pair<Int, Int> = withContext(Dispatchers.Main) {
-        val view = ensureWebView()
-        val contentHeight = runCatching {
-            view.contentHeight
-        }.getOrDefault(0)
-        val width = view.width.takeIf { it > 0 } ?: 1080
+        val view = ensureView()
+        val contentHeight = runCatching { view.contentHeight }.getOrDefault(0)
+        val width = view.width.takeIf { it > 0 }
+            ?: (view.resources.displayMetrics.widthPixels.takeIf { it > 0 } ?: 1080)
         width to contentHeight.coerceIn(1, 20000)
     }
 
-    /** 把当前页面画成位图（headless 也能画） */
+    /** 把当前页面画成位图（没挂到窗口上也能画） */
     suspend fun screenshot(maxHeight: Int = 4000): Bitmap? = withContext(Dispatchers.Main) {
-        val view = ensureWebView()
+        val view = ensureView()
         runCatching {
-            val width = view.width.takeIf { it > 0 } ?: 1080
+            val width = view.width.takeIf { it > 0 }
+                ?: (view.resources.displayMetrics.widthPixels.takeIf { it > 0 } ?: 1080)
             val height = (view.contentHeight.takeIf { it > 0 } ?: 1920).coerceIn(1, maxHeight)
-            if (view.width == 0) {
+            if (view.width == 0 || view.height == 0) {
                 view.measure(
                     View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
@@ -202,10 +349,10 @@ class BrowserSession(private val appContext: Context) {
     }
 
     suspend fun goBack(): String = withContext(Dispatchers.Main) {
-        val view = ensureWebView()
+        val view = ensureView()
         if (view.canGoBack()) {
             view.goBack()
-            currentUrl = view.url.orEmpty()
+            syncNavState()
             "OK"
         } else {
             "NO_HISTORY"
@@ -213,22 +360,44 @@ class BrowserSession(private val appContext: Context) {
     }
 
     suspend fun reload(): String = withContext(Dispatchers.Main) {
-        val view = ensureWebView()
-        view.reload()
+        ensureView().reload()
+        "OK"
+    }
+
+    /** 把页面清空回 about:blank，但 WebView 本身保留（AI 的 close 走这里，不能把你正看的页销毁） */
+    suspend fun reset(): String = withContext(Dispatchers.Main) {
+        val view = ensureView()
+        view.stopLoading()
+        view.loadUrl("about:blank")
+        view.clearHistory()
+        url = ""
+        pageTitle = ""
+        isLoading = false
+        progress = 0f
+        syncNavState()
         "OK"
     }
 
     fun close() {
-        webView?.let { view ->
-            runCatching {
-                view.stopLoading()
-                view.loadUrl("about:blank")
-                view.destroy()
+        val action = {
+            webView?.let { view ->
+                runCatching {
+                    container.removeView(view)
+                    view.stopLoading()
+                    view.loadUrl("about:blank")
+                    view.destroy()
+                }
             }
+            webView = null
+            url = ""
+            pageTitle = ""
+            isLoading = false
+            progress = 0f
+            canGoBack = false
+            canGoForward = false
         }
-        webView = null
-        currentUrl = ""
-        title = ""
+        if (Looper.myLooper() == Looper.getMainLooper()) action()
+        else Handler(Looper.getMainLooper()).post(action)
     }
 
     companion object {

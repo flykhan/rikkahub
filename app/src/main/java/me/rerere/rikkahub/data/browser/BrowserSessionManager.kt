@@ -1,35 +1,22 @@
 package me.rerere.rikkahub.data.browser
 
 import android.content.Context
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 按会话隔离的浏览器实例池。
+ * 应用级浏览器实例。
  *
- * 每个对话最多一个 WebView，避免不同对话互相串页；关掉对话或应用退出时统一释放。
+ * 只有一份 WebView：浏览器页（用户看的）和 browser 工具（AI 操作的）用的是同一个实例，
+ * 所以页面、登录态、表单、滚动位置天然一致，不再出现「你看到的是这页、AI 说的是那页」。
+ *
+ * 需要多标签时在 UI 层管理（切换标签 = 同一实例 loadUrl），不再按对话建多个隐藏 WebView。
  */
 class BrowserSessionManager(private val appContext: Context) {
 
-    private val sessions = ConcurrentHashMap<String, BrowserSession>()
+    private val session = BrowserSession(appContext)
 
-    /** 同一个 key 复用同一个页面，[key] 一般用对话 ID */
-    fun session(key: String): BrowserSession = sessions.getOrPut(key) {
-        BrowserSession(appContext)
-    }
-
-    fun hasSession(key: String): Boolean = sessions.containsKey(key)
-
-    fun close(key: String) {
-        sessions.remove(key)?.close()
-    }
+    fun session(): BrowserSession = session
 
     fun closeAll() {
-        sessions.values.forEach { it.close() }
-        sessions.clear()
-    }
-
-    companion object {
-        /** 每个对话最多同时开的页面数（当前实现为 1，保留扩展位） */
-        const val MAX_TABS_PER_SESSION = 1
+        session.close()
     }
 }

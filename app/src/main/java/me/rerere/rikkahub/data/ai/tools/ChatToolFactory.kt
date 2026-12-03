@@ -69,7 +69,7 @@ class ChatToolFactory(
             }
             addAll(localTools.getTools(assistant.localTools))
             if (assistant.enableBrowser) {
-                add(BrowserTools.create(browserSessionManager, conversationId.toString()))
+                add(BrowserTools.create(browserSessionManager))
             }
             if (assistant.enableRecentChatsReference) {
                 addAll(createConversationTools(conversationRepository, assistant.id))

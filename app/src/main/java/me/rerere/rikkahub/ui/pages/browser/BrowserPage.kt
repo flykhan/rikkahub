@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.view.ViewGroup
 import android.webkit.URLUtil
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,8 +77,11 @@ import me.rerere.rikkahub.data.browser.BrowserBookmarks
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.ui.toast.ToastType
-import me.rerere.ui.webview.WebView
-import me.rerere.ui.webview.rememberWebViewState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.viewinterop.AndroidView
+import me.rerere.rikkahub.data.browser.BrowserSession
+import me.rerere.rikkahub.data.browser.BrowserSessionManager
+import org.koin.compose.koinInject
 
 private data class BrowserTab(
     val url: String = "about:blank",
@@ -92,7 +96,9 @@ private data class BrowserTab(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserPage() {
-    val state = rememberWebViewState(url = "about:blank")
+    val browserManager: BrowserSessionManager = koinInject()
+    // 和 AI 的 browser 工具是同一个 WebView：你看到的页面就是它在操作的页面
+    val session: BrowserSession = remember { browserManager.session() }
     val navController = LocalNavController.current
     val toaster = LocalToaster.current
     val clipboard = LocalClipboardManager.current
@@ -156,14 +162,46 @@ fun BrowserPage() {
         }
     }
 
-    // 恢复上次的页面
+    // 首次进来：AI 已经导航过就跟着它，否则恢复上次的标签页
     LaunchedEffect(Unit) {
-        val tab = tabs[currentTab]
-        if (tab.url != "about:blank") {
-            state.loadUrl(tab.url)
-            address = tab.url
+        val sessionUrl = session.url
+        if (sessionUrl.isNotBlank() && sessionUrl != "about:blank") {
+            address = sessionUrl
             hasPage = true
+        } else {
+            val tab = tabs[currentTab]
+            if (tab.url != "about:blank") {
+                session.loadUrl(tab.url)
+                address = tab.url
+                hasPage = true
+            }
         }
+    }
+
+    // 下载走系统下载管理器，用户点的和 AI 触发的都从这里走
+    DisposableEffect(session) {
+        session.setDownloadHandler { request ->
+            runCatching {
+                val downloadRequest = DownloadManager.Request(Uri.parse(request.url)).apply {
+                    setMimeType(request.mimeType)
+                    addRequestHeader("User-Agent", request.userAgent)
+                    setNotificationVisibility(
+                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    )
+                    setDestinationInExternalPublicDir(
+                        Environment.DIRECTORY_DOWNLOADS,
+                        URLUtil.guessFileName(request.url, request.contentDisposition, request.mimeType),
+                    )
+                }
+                val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                manager.enqueue(downloadRequest)
+            }.onSuccess {
+                toaster.show("已加入下载队列", type = ToastType.Success)
+            }.onFailure {
+                toaster.show("下载失败：${it.message}", type = ToastType.Error)
+            }
+        }
+        onDispose { session.setDownloadHandler(null) }
     }
 
     // 标签页/历史/搜索引擎变化就落盘
@@ -178,26 +216,23 @@ fun BrowserPage() {
         )
     }
 
-    LaunchedEffect(state.currentUrl) {
-        val url = state.currentUrl
-        if (!url.isNullOrBlank() && url != "about:blank") {
+    // AI 导航、页面内跳转都会更新 session.url，地址栏和标签页跟着它走
+    LaunchedEffect(session.url, session.pageTitle) {
+        val url = session.url
+        if (url.isNotBlank() && url != "about:blank") {
             address = url
             hasPage = true
             if (history.lastOrNull() != url) history.add(url)
-            tabs[currentTab] = tabs[currentTab].copy(url = url, title = state.pageTitle ?: url)
-        }
-    }
-
-    LaunchedEffect(state.pageTitle) {
-        val title = state.pageTitle
-        if (!title.isNullOrBlank() && hasPage) {
-            tabs[currentTab] = tabs[currentTab].copy(title = title)
+            tabs[currentTab] = tabs[currentTab].copy(
+                url = url,
+                title = session.pageTitle.ifBlank { url },
+            )
         }
     }
 
     fun open(raw: String) {
         val url = normalizeAddress(raw, searchEngine)
-        state.loadUrl(url)
+        session.loadUrl(url)
         address = url
         hasPage = true
     }
@@ -205,7 +240,7 @@ fun BrowserPage() {
     fun newTab() {
         tabs.add(BrowserTab())
         currentTab = tabs.lastIndex
-        state.loadUrl("about:blank")
+        session.loadUrl("about:blank")
         hasPage = false
         address = ""
     }
@@ -215,7 +250,7 @@ fun BrowserPage() {
         currentTab = index
         val tab = tabs[index]
         if (tab.url == "about:blank") {
-            state.loadUrl("about:blank")
+            session.loadUrl("about:blank")
             hasPage = false
             address = ""
         } else {
@@ -248,8 +283,8 @@ fun BrowserPage() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     IconButton(
-                        onClick = { state.goBack() },
-                        enabled = hasPage && state.canGoBack,
+                        onClick = { session.goBackPage() },
+                        enabled = hasPage && session.canGoBack,
                     ) {
                         Icon(HugeIcons.ArrowTurnBackward, contentDescription = "后退")
                     }
@@ -296,7 +331,7 @@ fun BrowserPage() {
                                     innerTextField()
                                 },
                             )
-                            IconButton(onClick = { if (hasPage) state.reload() else open(address) }) {
+                            IconButton(onClick = { if (hasPage) session.reloadPage() else open(address) }) {
                                 Text("⟳", style = MaterialTheme.typography.titleMedium)
                             }
                         }
@@ -315,40 +350,23 @@ fun BrowserPage() {
         ) {
             if (hasPage) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    if (state.isLoading) {
+                    if (session.isLoading) {
                         LinearProgressIndicator(
-                            progress = { state.loadingProgress },
+                            progress = { session.progress },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    WebView(
-                        state = state,
+                    AndroidView(
+                        factory = {
+                            session.ensureView()
+                            // 同一个容器被反复挂载：先摘掉旧的父节点，避免 already has a parent
+                            session.container.apply {
+                                (parent as? ViewGroup)?.removeView(this)
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        onCreated = { webView ->
-                            webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                                runCatching {
-                                    val request = DownloadManager.Request(Uri.parse(url)).apply {
-                                        setMimeType(mimeType)
-                                        addRequestHeader("User-Agent", userAgent)
-                                        setNotificationVisibility(
-                                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                                        )
-                                        setDestinationInExternalPublicDir(
-                                            Environment.DIRECTORY_DOWNLOADS,
-                                            URLUtil.guessFileName(url, contentDisposition, mimeType),
-                                        )
-                                    }
-                                    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                    manager.enqueue(request)
-                                }.onSuccess {
-                                    toaster.show("已加入下载队列", type = ToastType.Success)
-                                }.onFailure {
-                                    toaster.show("下载失败：${it.message}", type = ToastType.Error)
-                                }
-                            }
-                        },
                     )
                 }
             } else {
