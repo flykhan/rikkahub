@@ -189,7 +189,7 @@ class SubagentRunner(
     private fun environmentNote(hasMcpTools: Boolean): String = buildString {
         appendLine()
         appendLine("运行环境（先看清楚再动手）：")
-        appendLine("- 你是跑在用户手机上的 RikkaHub 子代理。workspace_* 系列工具操作的是手机沙箱 Rootfs：/workspace 是沙箱里的工作区，/skills 是沙箱里挂载的技能目录。")
+        appendLine("- 你是跑在用户手机上的 RikkaHub+ 子代理。workspace_* 系列工具操作的是手机沙箱 Rootfs：/workspace 是沙箱里的工作区，/skills 是沙箱里挂载的技能目录。")
         if (hasMcpTools) {
             appendLine("- mcp__<server>__* 系列工具操作的是外部服务器；同一个路径写法（例如 /workspace）在那台服务器上是另一个目录，和沙箱完全无关。")
             appendLine("- 按工具名判断你在跟哪一侧打交道；回报路径时带上归属，例如「沙箱 /workspace」或「服务器 /root」。")
