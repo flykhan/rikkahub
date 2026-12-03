@@ -97,7 +97,7 @@ class BrowserSession(private val appContext: Context) {
             databaseEnabled = true
             loadWithOverviewMode = true
             useWideViewPort = true
-            builtInZoomControls = false
+            builtInZoomControls = true
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = true
             // 站点内容给模型看到的是数据，不允许它自己弹窗；target=_blank 也在本页打开

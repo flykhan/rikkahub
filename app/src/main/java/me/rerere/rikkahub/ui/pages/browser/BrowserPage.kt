@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.browser
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.view.ViewGroup
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,7 +62,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ArrowTurnBackward
+import me.rerere.hugeicons.stroke.Book02
+import me.rerere.hugeicons.stroke.Copy01
+import me.rerere.hugeicons.stroke.Eraser
+import me.rerere.hugeicons.stroke.Link01
+import me.rerere.hugeicons.stroke.PlusSign
+import me.rerere.hugeicons.stroke.Share04
 import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Clock01
@@ -118,6 +127,8 @@ fun BrowserPage() {
     var showBookmarks by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
+    var showTabs by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
     var downloads by remember { mutableStateOf<List<Triple<String, String, Long>>>(emptyList()) }
     var searchEngine by remember { mutableStateOf(savedSession.searchEngine) }
     val history = remember {
@@ -241,6 +252,33 @@ fun BrowserPage() {
         hasPage = true
     }
 
+    fun openInExternalBrowser() {
+        if (address.isBlank()) return
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            toaster.show("没有可用的浏览器", type = ToastType.Error)
+        }
+    }
+
+    fun shareCurrentPage() {
+        if (address.isBlank()) return
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, tabs[currentTab].title)
+                putExtra(Intent.EXTRA_TEXT, address)
+            }
+            context.startActivity(
+                Intent.createChooser(send, "分享页面").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            toaster.show("分享失败：${it.message}", type = ToastType.Error)
+        }
+    }
+
     fun newTab() {
         tabs.add(BrowserTab())
         currentTab = tabs.lastIndex
@@ -291,6 +329,12 @@ fun BrowserPage() {
                         enabled = hasPage && session.canGoBack,
                     ) {
                         Icon(HugeIcons.ArrowTurnBackward, contentDescription = "后退")
+                    }
+                    IconButton(
+                        onClick = { session.goForwardPage() },
+                        enabled = hasPage && session.canGoForward,
+                    ) {
+                        Icon(HugeIcons.ArrowRight01, contentDescription = "前进")
                     }
                     Surface(
                         modifier = Modifier.weight(1f),
@@ -395,46 +439,17 @@ fun BrowserPage() {
     if (showMenu) {
         ModalBottomSheet(onDismissRequest = { showMenu = false }) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                BrowserMenuItem("新建标签页", HugeIcons.Add01, supporting = "当前 ${tabs.size} 个") {
+                BrowserMenuItem("标签页", HugeIcons.Book02, supporting = "当前 ${tabs.size} 个") {
                     showMenu = false
-                    newTab()
+                    showTabs = true
                 }
-                if (tabs.size > 1) {
-                    BrowserMenuItem("标签页列表", HugeIcons.Book03) {
-                        showMenu = false
-                        toaster.show("标签页：" + tabs.joinToString(" / ") { it.title.take(12) })
-                    }
-                }
-                BrowserMenuItem(
-                    "历史记录",
-                    HugeIcons.Clock01,
-                    supporting = if (history.isEmpty()) "还没有访问记录" else "${history.size} 条记录",
-                ) {
+                BrowserMenuItem("历史记录", HugeIcons.Clock01, supporting = "${history.size} 条记录") {
                     showMenu = false
-                    if (history.isEmpty()) {
-                        toaster.show("还没有访问记录")
-                    } else {
-                        open(history.last())
-                    }
+                    showHistory = true
                 }
                 BrowserMenuItem("书签", HugeIcons.Book03, supporting = "${bookmarkList.size} 条") {
                     showMenu = false
                     showBookmarks = true
-                }
-                BrowserMenuItem(
-                    if (bookmarkList.any { it.url == address }) "移除书签" else "添加书签",
-                    HugeIcons.Book03,
-                ) {
-                    showMenu = false
-                    if (address.isBlank()) {
-                        toaster.show("先打开一个页面", type = ToastType.Warning)
-                    } else if (bookmarkList.any { it.url == address }) {
-                        bookmarkList = bookmarks.remove(address)
-                        toaster.show("已移除书签")
-                    } else {
-                        bookmarkList = bookmarks.add(BrowserBookmark(url = address, title = tabs[currentTab].title))
-                        toaster.show("已添加书签", type = ToastType.Success)
-                    }
                 }
                 BrowserMenuItem("下载", HugeIcons.CloudDownload, supporting = "系统下载管理器") {
                     showMenu = false
@@ -460,46 +475,126 @@ fun BrowserPage() {
                                 raw
                             }
                             BrowserAiHandoff.offer(
-                                BrowserAiHandoff.Payload(
-                                    url = pageUrl,
-                                    title = pageTitle,
-                                    text = body,
-                                )
+                                BrowserAiHandoff.Payload(url = pageUrl, title = pageTitle, text = body)
                             )
                             navController.popBackStack()
                         }
+                    }
+                }
+                // 真打开了页面才给这些操作，空白标签页上没意义
+                if (hasPage && address.isNotBlank()) {
+                    BrowserMenuItem("分享此页", HugeIcons.Share04) {
+                        showMenu = false
+                        shareCurrentPage()
+                    }
+                    BrowserMenuItem("复制链接", HugeIcons.Copy01) {
+                        showMenu = false
+                        clipboard.setText(AnnotatedString(address))
+                        toaster.show("链接已复制", type = ToastType.Success)
+                    }
+                    BrowserMenuItem("用外部浏览器打开", HugeIcons.Link01) {
+                        showMenu = false
+                        openInExternalBrowser()
                     }
                 }
                 BrowserMenuItem("浏览器设置", HugeIcons.Settings03) {
                     showMenu = false
                     showSettings = true
                 }
-                BrowserMenuItem("关闭浏览器", HugeIcons.Cancel01) {
-                    showMenu = false
-                    navController.popBackStack()
-                }
+            }
+        }
+    }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp, start = 24.dp, end = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    BrowserMenuFooter(
-                        icon = HugeIcons.Book03,
-                        label = "标签页 (${tabs.size})",
-                        onClick = { showMenu = false; newTab() },
-                    )
-                    BrowserMenuFooter(
-                        icon = HugeIcons.Book03,
-                        label = "书签 (${bookmarkList.size})",
-                        onClick = { showMenu = false; showBookmarks = true },
-                    )
-                    BrowserMenuFooter(
-                        icon = HugeIcons.Settings03,
-                        label = "浏览器设置",
-                        onClick = { showMenu = false; showSettings = true },
-                    )
+    if (showTabs) {
+        ModalBottomSheet(onDismissRequest = { showTabs = false }) {
+            LazyColumn(modifier = Modifier.padding(bottom = 24.dp)) {
+                item {
+                    BrowserMenuItem("新建标签页", HugeIcons.Add01, supporting = "当前 ${tabs.size} 个") {
+                        newTab()
+                        showTabs = false
+                    }
+                }
+                itemsIndexed(tabs) { index, tab ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showTabs = false
+                                switchTab(index)
+                            }
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tab.title.ifBlank { "新标签页" },
+                                maxLines = 1,
+                                color = if (index == currentTab) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text(
+                                text = tab.url.ifBlank { "about:blank" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        IconButton(onClick = { closeTab(index) }) {
+                            Icon(HugeIcons.Cancel01, contentDescription = "关闭标签页")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showHistory) {
+        ModalBottomSheet(onDismissRequest = { showHistory = false }) {
+            LazyColumn(modifier = Modifier.padding(bottom = 24.dp)) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "历史记录（${history.size}）",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        TextButton(
+                            onClick = {
+                                history.clear()
+                                toaster.show("已清除历史记录")
+                            },
+                        ) { Text("清空") }
+                    }
+                }
+                if (history.isEmpty()) {
+                    item {
+                        Text(
+                            text = "还没有访问记录",
+                            modifier = Modifier.padding(24.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(history.reversed()) { url ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showHistory = false
+                                open(url)
+                            }
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                    ) {
+                        Text(url, maxLines = 1)
+                    }
                 }
             }
         }
@@ -532,30 +627,10 @@ fun BrowserPage() {
                         }
                     }
                 }
-                BrowserMenuItem("清除历史记录", HugeIcons.Clock01, supporting = "${history.size} 条") {
-                    history.clear()
-                    toaster.show("已清除历史记录")
-                }
-                BrowserMenuItem("清除书签", HugeIcons.Book03, supporting = "${bookmarkList.size} 条") {
-                    bookmarks.save(emptyList())
-                    bookmarkList = emptyList()
-                    toaster.show("已清除书签")
-                }
-                BrowserMenuItem("导出书签（复制 JSON）", HugeIcons.Book03, supporting = "${bookmarkList.size} 条") {
-                    clipboard.setText(
-                        AnnotatedString(
-                            me.rerere.rikkahub.utils.JsonInstant.encodeToString(bookmarkList)
-                        )
-                    )
-                    toaster.show("书签已复制到剪贴板", type = ToastType.Success)
-                }
-                BrowserMenuItem("清除 Cookie 与站点数据", HugeIcons.Cancel01) {
+                BrowserMenuItem("清除 Cookie 与站点数据", HugeIcons.Eraser) {
                     CookieManager.getInstance().removeAllCookies(null)
                     WebStorage.getInstance().deleteAllData()
                     toaster.show("已清除站点数据，需要重新登录", type = ToastType.Success)
-                }
-                BrowserMenuItem("关闭设置", HugeIcons.Cancel01) {
-                    showSettings = false
                 }
             }
         }
@@ -604,6 +679,57 @@ fun BrowserPage() {
     if (showBookmarks) {
         ModalBottomSheet(onDismissRequest = { showBookmarks = false }) {
             LazyColumn(modifier = Modifier.padding(bottom = 24.dp)) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "书签（${bookmarkList.size}）",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        TextButton(
+                            onClick = {
+                                clipboard.setText(
+                                    AnnotatedString(
+                                        me.rerere.rikkahub.utils.JsonInstant.encodeToString(bookmarkList)
+                                    )
+                                )
+                                toaster.show("书签已复制到剪贴板", type = ToastType.Success)
+                            },
+                        ) { Text("导出") }
+                        TextButton(
+                            onClick = {
+                                bookmarks.save(emptyList())
+                                bookmarkList = emptyList()
+                                toaster.show("已清除书签")
+                            },
+                        ) { Text("清空") }
+                    }
+                }
+                item {
+                    val saved = address.isNotBlank() && bookmarkList.any { it.url == address }
+                    BrowserMenuItem(
+                        title = if (saved) "移除此页书签" else "添加此页到书签",
+                        icon = HugeIcons.PlusSign,
+                        supporting = address.ifBlank { "先打开一个页面" },
+                    ) {
+                        if (address.isBlank()) {
+                            toaster.show("先打开一个页面", type = ToastType.Warning)
+                        } else if (saved) {
+                            bookmarkList = bookmarks.remove(address)
+                            toaster.show("已移除书签")
+                        } else {
+                            bookmarkList = bookmarks.add(
+                                BrowserBookmark(url = address, title = tabs[currentTab].title)
+                            )
+                            toaster.show("已添加书签", type = ToastType.Success)
+                        }
+                    }
+                }
                 if (bookmarkList.isEmpty()) {
                     item {
                         Text(
@@ -773,21 +899,6 @@ private fun BrowserMenuItem(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun BrowserMenuFooter(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 
