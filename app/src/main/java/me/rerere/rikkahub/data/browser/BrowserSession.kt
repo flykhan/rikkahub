@@ -432,28 +432,68 @@ class BrowserSession(private val appContext: Context) {
     suspend fun screenshot(maxHeight: Int = 4000): Bitmap? = withContext(Dispatchers.Main) {
         val view = ensureView()
         runCatching {
-            val width = view.width.takeIf { it > 0 }
-                ?: (view.resources.displayMetrics.widthPixels.takeIf { it > 0 } ?: 1080)
-            val height = (view.contentHeight.takeIf { it > 0 } ?: 1920).coerceIn(1, maxHeight)
-            if (view.width == 0 || view.height == 0) {
+            val metrics = view.resources.displayMetrics
+            val attached = view.isAttachedToWindow
+            // 视口尺寸，不再拿 contentHeight 拉整页：整页会把图扯成细长条，未挂载时还不准
+            val width = if (attached) {
+                view.width.coerceAtLeast(1)
+            } else {
+                view.width.takeIf { it > 0 } ?: (metrics.widthPixels.takeIf { it > 0 } ?: 1080)
+            }
+            val height = if (attached) {
+                view.height.coerceAtLeast(1)
+            } else {
+                ((width * 4) / 3).coerceAtLeast(480)
+            }.coerceIn(1, maxHeight)
+            // 只在自己摆尺寸时 layout；用户正看着浏览器页时不许改它的尺寸
+            if (!attached && (view.width != width || view.height != height)) {
                 view.measure(
                     View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
                 )
                 view.layout(0, 0, width, height)
             }
+            // WebView 默认是硬件加速层，直接 draw 到软件 Canvas 会得到白图；临时切软件层再画
+            val previousLayer = view.layerType
+            view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
-            bitmap
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            view.draw(canvas)
+            view.setLayerType(previousLayer, null)
+            // 画出来全是白/透明说明这张图没有内容：宁可返回 null 让上层给文字，也别扔个白块
+            if (bitmap.isBlankShot()) {
+                Log.w(TAG, "screenshot is blank (webview not attached?)")
+                null
+            } else {
+                bitmap
+            }
         }.onFailure { Log.w(TAG, "screenshot failed", it) }.getOrNull()
     }
 
-    /** 缩略截图：宽 360，用于工具结果里给用户看 AI 在操作什么 */
-    suspend fun screenshotThumbnail(maxWidth: Int = 360): Bitmap? {
+    /** 抽样 10×10 个点，全白或全透明就当没画出来 */
+    private fun Bitmap.isBlankShot(): Boolean {
+        val stepX = (width / 10).coerceAtLeast(1)
+        val stepY = (height / 10).coerceAtLeast(1)
+        var x = stepX / 2
+        while (x < width) {
+            var y = stepY / 2
+            while (y < height) {
+                val color = getPixel(x, y)
+                if (color != Color.WHITE && color != Color.TRANSPARENT) return false
+                y += stepY
+            }
+            x += stepX
+        }
+        return true
+    }
+
+    /** 缩略截图：宽高都设上限，避免长页面被拉成一根条 */
+    suspend fun screenshotThumbnail(maxWidth: Int = 360, maxHeight: Int = 640): Bitmap? {
         val full = screenshot() ?: return null
         return runCatching {
-            val ratio = maxWidth.toFloat() / full.width
-            val width = maxWidth.coerceAtMost(full.width)
+            val ratio = minOf(maxWidth.toFloat() / full.width, maxHeight.toFloat() / full.height)
+            val width = (full.width * ratio).toInt().coerceAtLeast(1)
             val height = (full.height * ratio).toInt().coerceAtLeast(1)
             Bitmap.createScaledBitmap(full, width, height, true)
         }.getOrNull()

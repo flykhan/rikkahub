@@ -316,7 +316,12 @@ object BrowserTools {
                 "screenshot" -> {
                     val bitmap = session.screenshot()
                     if (bitmap == null) {
-                        listOf(UIMessagePart.Text("SCREENSHOT_FAILED"))
+                        listOf(
+                            UIMessagePart.Text(
+                                "SCREENSHOT_UNAVAILABLE: 浏览器页没有挂在前台，拿不到真实画面。" +
+                                    "需要看图请先打开浏览器页再试；只想读内容就继续用 read。",
+                            ),
+                        )
                     } else {
                         listOf(UIMessagePart.Image(url = bitmap.toDataUrl()))
                     }
@@ -348,9 +353,10 @@ object BrowserTools {
 
     private fun Bitmap.toDataUrl(): String {
         val stream = ByteArrayOutputStream()
-        compress(Bitmap.CompressFormat.PNG, 100, stream)
+        // JPEG 比 PNG 小一个量级，截图不需要无损
+        compress(Bitmap.CompressFormat.JPEG, 85, stream)
         val base64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-        return "data:image/png;base64,$base64"
+        return "data:image/jpeg;base64,$base64"
     }
 
     private fun JsonObject.string(key: String): String? =
