@@ -2,7 +2,7 @@ package me.rerere.rikkahub.data.ai.tools
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -29,6 +29,55 @@ import kotlinx.coroutines.sync.withPermit
  *
  * M1 串行执行 tasks，每个子代理有自己的上下文和工具子集，不能再派子代理。
  */
+/**
+ * spawn_agent 的参数 schema。
+ *
+ * 必须是严格合法的 JSON Schema：百炼（DashScope）会逐节点校验 tool 的 parameters，
+ * 顶层不是 object、array 缺 items、节点不是对象，都会让整个请求 400。抽成函数方便单测守。
+ */
+internal fun subagentToolSchema(): InputSchema = InputSchema.Obj(
+    properties = buildJsonObject {
+        putJsonObject("tasks") {
+            put("type", "array")
+            put("description", "要执行的子任务列表")
+            putJsonObject("items") {
+                put("type", "object")
+                putJsonObject("properties") {
+                    putJsonObject("kind") {
+                        put("type", "string")
+                        put("description", "子任务类型：explore 只读侦察 / plan 只读方案 / worker 可写 / general 兜底")
+                        putJsonArray("enum") {
+                            add(JsonPrimitive("explore"))
+                            add(JsonPrimitive("plan"))
+                            add(JsonPrimitive("worker"))
+                            add(JsonPrimitive("general"))
+                        }
+                    }
+                    putJsonObject("task") {
+                        put("type", "string")
+                        put("description", "子任务描述，越具体越好")
+                    }
+                    putJsonObject("write_paths") {
+                        put("type", "array")
+                        put("description", "kind=worker 时的可写路径前缀，例如 [\"/workspace/src\"]")
+                        putJsonObject("items") { put("type", "string") }
+                    }
+                    putJsonObject("max_turns") {
+                        put("type", "integer")
+                        put("description", "轮次上限")
+                    }
+                }
+                putJsonArray("required") { add(JsonPrimitive("task")) }
+            }
+        }
+        putJsonObject("approved_plan_id") {
+            put("type", "string")
+            put("description", "用户批准计划后带回 plan_id，这次才真正执行")
+        }
+    },
+    required = listOf("tasks"),
+)
+
 object SubagentTools {
 
     const val NAME = "spawn_agent"
@@ -61,42 +110,7 @@ object SubagentTools {
             - write_paths: kind=worker 时的可写路径前缀，例如 ['/workspace/src']
             - max_turns: 可选，轮次上限
         """.trimIndent().replace("\n", " "),
-        parameters = {
-            InputSchema.Obj(
-                properties = buildJsonObject {
-                    putJsonArray("tasks") {
-                        addJsonObject {
-                            put("kind", buildJsonObject {
-                                put("type", "string")
-                                put("enum", buildJsonArray {
-                                    add(JsonPrimitive("explore"))
-                                    add(JsonPrimitive("plan"))
-                                    add(JsonPrimitive("worker"))
-                                    add(JsonPrimitive("general"))
-                                })
-                            })
-                            put("task", buildJsonObject {
-                                put("type", "string")
-                                put("description", "子任务描述")
-                            })
-                            put("write_paths", buildJsonObject {
-                                put("type", "array")
-                                put("description", "worker 可写路径前缀")
-                            })
-                            put("max_turns", buildJsonObject {
-                                put("type", "integer")
-                                put("description", "轮次上限")
-                            })
-                        }
-                    }
-                    put("approved_plan_id", buildJsonObject {
-                        put("type", "string")
-                        put("description", "用户批准计划后带回 plan_id，这次才真正执行")
-                    })
-                },
-                required = listOf("tasks"),
-            )
-        },
+        parameters = { subagentToolSchema() },
         needsApproval = { false },
         execute = { input ->
             val params = input.jsonObject
