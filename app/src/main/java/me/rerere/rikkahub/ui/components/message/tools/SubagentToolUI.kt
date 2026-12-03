@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.components.message.tools
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,6 +65,7 @@ object SubagentToolUI : ToolUIRenderer {
         if (mine.isEmpty()) return
 
         var steerTarget by remember { mutableStateOf<SubagentRun?>(null) }
+        var detailRunId by remember { mutableStateOf<String?>(null) }
 
         // 运行中的行需要一个走动的时钟
         val anyRunning = mine.any { it.running }
@@ -96,6 +98,7 @@ object SubagentToolUI : ToolUIRenderer {
                 SubagentRunRow(
                     run = run,
                     now = now,
+                    onOpen = { detailRunId = run.id },
                     onStop = { registry.cancel(run.id) },
                     onSteer = { steerTarget = run },
                 )
@@ -112,6 +115,19 @@ object SubagentToolUI : ToolUIRenderer {
                 },
             )
         }
+
+        detailRunId?.let { id ->
+            SubagentDetailDialog(
+                runs = mine,
+                initialRunId = id,
+                onDismiss = { detailRunId = null },
+                onStop = { registry.cancel(it) },
+                onSteer = { run ->
+                    detailRunId = null
+                    steerTarget = run
+                },
+            )
+        }
     }
 
     private fun taskCount(context: ToolUIContext): Int =
@@ -122,11 +138,14 @@ object SubagentToolUI : ToolUIRenderer {
 private fun SubagentRunRow(
     run: SubagentRun,
     now: Long,
+    onOpen: () -> Unit,
     onStop: () -> Unit,
     onSteer: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -164,6 +183,11 @@ private fun SubagentRunRow(
                 )
             }
         }
+        Text(
+            text = "›",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

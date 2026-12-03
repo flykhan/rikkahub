@@ -63,8 +63,11 @@ class SubagentRunner(
         val params = backgroundTextGenerationParams(model, Uuid.random(), ReasoningLevel.AUTO)
         // 运行中追加的指令留在这里，后续每轮都带着，不能只用一次
         val injectedInstructions = mutableListOf<UIMessage>()
+        // 轨迹从第一步就开始记，详情页在运行中也能看到过程
+        val runId = Uuid.random().toString()
         val hooks = object : AgentHooks {
             override suspend fun prepareStep(messages: List<UIMessage>): StepRequest {
+                SubagentTraceStore.append(context, runId, messages)
                 val system = (listOf(systemPrompt) + tools.map { it.systemPrompt(model, messages) })
                     .filter { it.isNotBlank() }
 
@@ -88,7 +91,6 @@ class SubagentRunner(
             }
         }
 
-        val runId = Uuid.random().toString()
         return runCatching {
             val finished = withTimeout(SUBAGENT_TIMEOUT_MS) {
                 runAgent(
