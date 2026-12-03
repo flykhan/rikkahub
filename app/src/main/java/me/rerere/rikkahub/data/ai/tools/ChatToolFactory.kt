@@ -9,6 +9,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
+import me.rerere.rikkahub.data.ai.SubagentRunRegistry
 import me.rerere.rikkahub.data.ai.SubagentRunner
 import me.rerere.rikkahub.data.browser.BrowserSessionManager
 import me.rerere.rikkahub.data.datastore.Settings
@@ -50,6 +51,7 @@ class ChatToolFactory(
     private val backgroundShellManager: BackgroundShellManager,
     private val browserSessionManager: BrowserSessionManager,
     private val subagentRunner: SubagentRunner,
+    private val subagentRunRegistry: SubagentRunRegistry,
 ) {
     suspend fun createTools(
         settings: Settings,
@@ -112,6 +114,7 @@ class ChatToolFactory(
                 defaultKind = settings.subagent.defaultKind,
                 maxConcurrency = settings.subagent.maxConcurrency,
                 sandboxOnly = settings.subagent.sandboxOnly,
+                registry = subagentRunRegistry,
             )
         } else {
             tools

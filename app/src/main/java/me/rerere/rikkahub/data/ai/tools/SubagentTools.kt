@@ -15,6 +15,8 @@ import kotlinx.serialization.json.putJsonArray
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.SubagentRunRegistry
+import me.rerere.rikkahub.data.ai.SubagentRunStatus
 import me.rerere.rikkahub.data.ai.SubagentRunner
 import me.rerere.rikkahub.data.model.SubagentKind
 import me.rerere.rikkahub.data.model.SubagentOutcome
@@ -98,6 +100,7 @@ object SubagentTools {
         defaultKind: SubagentKind,
         maxConcurrency: Int = 3,
         sandboxOnly: Boolean = true,
+        registry: SubagentRunRegistry,
     ): Tool = Tool(
         name = NAME,
         description = """
@@ -115,6 +118,8 @@ object SubagentTools {
         needsApproval = { false },
         execute = { input ->
             val params = input.jsonObject
+            // 和聊天卡片的 groupKey 对齐：同一份入参 → 同一个 key
+            val groupKey = input.toString().hashCode().toString()
             val approvedPlanId = params["approved_plan_id"]?.jsonPrimitive?.contentOrNull
             val elements = params["tasks"]?.jsonArray ?: buildJsonArray { }
             val requests = elements.mapNotNull { element ->
@@ -152,11 +157,25 @@ object SubagentTools {
             val needsPlan = workers.isNotEmpty() && approvedPlanId == null
             if (needsPlan) {
                 val target = workers.first()
+                val planRunId = registry.start(groupKey, "plan", target.task)
                 val planOutcome = runner.run(
                     kind = SubagentKind.PLAN,
                     task = "为下面任务写一份执行计划（只写计划，不要动手执行）：\n${target.task}",
                     tools = toolsFor(SubagentKind.PLAN, parentTools, sandboxOnly),
                     maxTurns = 8,
+                    onProgress = { steps, tool ->
+                        registry.update(planRunId, steps, tool)
+                        !registry.isCancelled(planRunId)
+                    },
+                )
+                registry.finish(
+                    id = planRunId,
+                    status = when {
+                        registry.isCancelled(planRunId) -> SubagentRunStatus.CANCELLED
+                        planOutcome.ok -> SubagentRunStatus.DONE
+                        else -> SubagentRunStatus.FAILED
+                    },
+                    note = planOutcome.error,
                 )
                 val planId = runner.savePlan(target.task, planOutcome.text)
                 return@Tool listOf(
@@ -179,13 +198,37 @@ object SubagentTools {
                 requests.map { request ->
                     async {
                         semaphore.withPermit {
-                            runner.run(
-                                kind = request.kind,
+                            val runId = registry.start(
+                                groupKey = groupKey,
+                                kind = request.kind.name.lowercase(),
                                 task = request.task,
-                                tools = toolsFor(request.kind, parentTools, sandboxOnly),
-                                maxTurns = request.maxTurns,
-                                writePaths = request.writePaths,
                             )
+                            try {
+                                val outcome = runner.run(
+                                    kind = request.kind,
+                                    task = request.task,
+                                    tools = toolsFor(request.kind, parentTools, sandboxOnly),
+                                    maxTurns = request.maxTurns,
+                                    writePaths = request.writePaths,
+                                    onProgress = { steps, tool ->
+                                        registry.update(runId, steps, tool)
+                                        !registry.isCancelled(runId)
+                                    },
+                                )
+                                registry.finish(
+                                    id = runId,
+                                    status = when {
+                                        registry.isCancelled(runId) -> SubagentRunStatus.CANCELLED
+                                        outcome.ok -> SubagentRunStatus.DONE
+                                        else -> SubagentRunStatus.FAILED
+                                    },
+                                    note = outcome.error,
+                                )
+                                outcome
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                registry.finish(runId, SubagentRunStatus.CANCELLED, "已取消")
+                                throw e
+                            }
                         }
                     }
                 }.awaitAll()

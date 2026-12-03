@@ -43,6 +43,8 @@ class SubagentRunner(
         tools: List<Tool>,
         maxTurns: Int? = null,
         writePaths: List<String> = emptyList(),
+        /** 每步结束回调：参数是已用步数和最后调用的工具；返回 false 表示用户要求停止 */
+        onProgress: (suspend (steps: Int, lastTool: String?) -> Boolean)? = null,
     ): SubagentOutcome {
         val settings = settingsStore.awaitLoaded()
         val slotModelId = settings.subagent.slotModelIds.firstOrNull()
@@ -64,6 +66,15 @@ class SubagentRunner(
 
                     .joinToString("\n")
                 return StepRequest(messages = listOf(UIMessage.system(system)) + messages, params = params)
+            }
+
+            override suspend fun finishStep(message: UIMessage, newPartsFrom: Int): UIMessage {
+                if (onProgress != null) {
+                    val calls = message.getTools()
+                    val keepGoing = onProgress(calls.size, calls.lastOrNull()?.toolName)
+                    if (!keepGoing) throw SubagentCancelledException()
+                }
+                return message
             }
         }
 
@@ -114,6 +125,7 @@ class SubagentRunner(
                 text = "",
                 steps = 0,
                 error = when (error) {
+                    is SubagentCancelledException -> "用户停止了子代理"
                     is TimeoutCancellationException ->
                         "SUBAGENT_TIMEOUT: 超过 $SUBAGENT_TIMEOUT_LABEL 未完成，可调高轮次上限或拆分任务"
                     else -> error.message ?: "子代理执行失败"
@@ -213,6 +225,9 @@ private data class PlanRecord(
     val plan: String,
     val createdAt: Long,
 )
+
+/** 用户在聊天里点了「停止」：让循环自己抛出来，走统一的失败分支 */
+class SubagentCancelledException : Exception("用户停止了子代理")
 
 private const val SIDECHAIN_DIR = "subagent_runs"
 private const val PLAN_DIR = "subagent_plans"
