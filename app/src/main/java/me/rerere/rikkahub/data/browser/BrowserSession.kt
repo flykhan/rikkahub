@@ -79,6 +79,10 @@ class BrowserSession(private val appContext: Context) {
     var canGoForward by mutableStateOf(false)
         private set
 
+    /** open() 期间用来识别旧页面迟到事件的地址 */
+    private var staleUrlAtOpen: String? = null
+    private var pendingOpenTarget: String? = null
+
     val currentUrl: String get() = url
     val title: String get() = pageTitle
 
@@ -122,6 +126,14 @@ class BrowserSession(private val appContext: Context) {
 
             override fun onPageFinished(wv: WebView?, finishedUrl: String?) {
                 super.onPageFinished(wv, finishedUrl)
+                // open() 等待期间，旧页面迟到的 finished 不能算数：否则会把上一页的标题和正文读回来
+                val stalePrevious = finishedUrl != null &&
+                    finishedUrl == staleUrlAtOpen &&
+                    finishedUrl != pendingOpenTarget
+                if (stalePrevious) {
+                    Log.d(TAG, "ignore stale onPageFinished: $finishedUrl")
+                    return
+                }
                 finishedUrl?.takeIf { it != "about:blank" }?.let { url = it }
                 pageTitle = wv?.title.orEmpty()
                 isLoading = false
@@ -199,13 +211,21 @@ class BrowserSession(private val appContext: Context) {
     suspend fun open(target: String, timeoutMillis: Long = 25_000L): String =
         withContext(Dispatchers.Main) {
             val view = ensureView()
-            withTimeoutOrNull(timeoutMillis) {
-                suspendCancellableCoroutine<String> { continuation ->
-                    pageFinishedWaiters.add(continuation)
-                    continuation.invokeOnCancellation { pageFinishedWaiters.remove(continuation) }
-                    view.loadUrl(target)
-                }
-            } ?: "TIMEOUT"
+            // 记下进入 open 之前的地址：旧页面在 loadUrl 之后迟到的 finished 事件要按这个认出来
+            staleUrlAtOpen = url
+            pendingOpenTarget = target
+            try {
+                withTimeoutOrNull(timeoutMillis) {
+                    suspendCancellableCoroutine<String> { continuation ->
+                        pageFinishedWaiters.add(continuation)
+                        continuation.invokeOnCancellation { pageFinishedWaiters.remove(continuation) }
+                        view.loadUrl(target)
+                    }
+                } ?: "TIMEOUT"
+            } finally {
+                pendingOpenTarget = null
+                staleUrlAtOpen = null
+            }
         }
 
     /** UI 直接导航（不等待） */
@@ -391,32 +411,46 @@ class BrowserSession(private val appContext: Context) {
         timeoutMillis: Long = 5_000L,
     ): ActionSettle {
         val start = System.currentTimeMillis()
-        var sawChange = false
         var lastSig = beforeSignature
+        var changeDetectedAt = 0L
         var stableSince = 0L
-        while (System.currentTimeMillis() - start < timeoutMillis) {
+        var navigated = false
+        while (true) {
+            val elapsed = System.currentTimeMillis() - start
+            if (elapsed > timeoutMillis) break
             val sig = pageSignature()
-            if (sig.startsWith("ERROR")) return ActionSettle(false, false, false, currentUrl)
+            if (sig.startsWith("ERROR")) break
             val url = sig.substringBefore('|')
             val ready = sig.split('|').getOrNull(1) == "complete"
-            if (sig != beforeSignature || url != beforeUrl) sawChange = true
-            if (!sawChange) {
-                // 观察窗内什么都没变：这次点击没有触发跳转或渲染
-                if (System.currentTimeMillis() - start > 1_200L) {
-                    return ActionSettle(false, false, true, beforeUrl)
-                }
-            } else if (ready && sig == lastSig) {
-                if (stableSince == 0L) stableSince = System.currentTimeMillis()
-                if (System.currentTimeMillis() - stableSince >= 400L) {
-                    return ActionSettle(url != beforeUrl, sig != beforeSignature, true, url)
+            if (url != beforeUrl) navigated = true
+            if (sig != beforeSignature && changeDetectedAt == 0L) {
+                changeDetectedAt = System.currentTimeMillis()
+            }
+            if (navigated) {
+                // 导航开始后，等 readyState 完成 + 签名连续 600ms 一致再返回
+                if (ready && sig == lastSig) {
+                    if (stableSince == 0L) stableSince = System.currentTimeMillis()
+                    if (System.currentTimeMillis() - stableSince >= 600L) {
+                        return ActionSettle(true, true, true, url)
+                    }
+                } else {
+                    lastSig = sig
+                    stableSince = 0L
                 }
             } else {
-                lastSig = sig
-                stableSince = 0L
+                // 没看到导航：内容变了也再观察 1.5s，避免「内容先变、随后才跳转」被当成局部刷新
+                if (changeDetectedAt != 0L) {
+                    if (System.currentTimeMillis() - changeDetectedAt >= 1_500L) {
+                        return ActionSettle(false, true, ready, url)
+                    }
+                } else if (elapsed >= 1_500L) {
+                    return ActionSettle(false, false, ready, url)
+                }
             }
             delay(200)
         }
-        return ActionSettle(currentUrl != beforeUrl, sawChange, false, currentUrl)
+        val settledUrl = currentUrl
+        return ActionSettle(settledUrl != beforeUrl, changeDetectedAt != 0L, false, settledUrl)
     }
 
     /** 页面尺寸 */
