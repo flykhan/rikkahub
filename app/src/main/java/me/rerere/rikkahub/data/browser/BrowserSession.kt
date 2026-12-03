@@ -339,27 +339,84 @@ class BrowserSession(private val appContext: Context) {
         )
     )
 
-    /** click 找不到时按可见文本找候选元素，返回 "选择器 :: 文本"，别让模型瞎猜 */
-    suspend fun findCandidates(text: String, limit: Int = 5): List<String> {
-        if (text.isBlank()) return emptyList()
-        val raw = jsonUnquote(
-            evaluate(
-                "(function(){try{var t=${jsonQuote(text)};var out=[];" +
-                    "var all=document.querySelectorAll('a,button,input,[role=button],li,span,div');" +
-                    "for(var i=0;i<all.length&&out.length<$limit;i++){var el=all[i];" +
-                    "var s=((el.innerText||el.value||'')+'').trim().replace(/\\s+/g,' ');" +
-                    "if(!s||s.length>80||s.indexOf(t)<0)continue;" +
-                    "var p=el.tagName.toLowerCase();" +
-                    "if(el.id)p+='#'+el.id;" +
-                    "else if(el.className&&typeof el.className==='string'&&el.className.trim())p+='.'+el.className.trim().split(/\\s+/)[0];" +
-                    "out.push(p+' :: '+s.slice(0,60))}" +
-                    "return JSON.stringify(out)}catch(e){return '[]'}})()"
+    /** click 找不到时按可见文本找候选元素，返回 "唯一 CSS 路径 :: 文本"，别让模型瞎猜 */
+        suspend fun findCandidates(text: String, limit: Int = 5): List<String> {
+            if (text.isBlank()) return emptyList()
+            val raw = jsonUnquote(
+                evaluate(
+                    "(function(){try{var t=${jsonQuote(text)};var out=[];" +
+                        "function cssPath(el){var p=[];var node=el;while(node&&node.nodeType===1&&p.length<5){" +
+                        "var s=node.tagName.toLowerCase();" +
+                        "if(node.id){p.unshift('#'+node.id);break}" +
+                        "var i=1;var prev=node;while((prev=prev.previousElementSibling)){if(prev.tagName===node.tagName)i++}" +
+                        "if(node.parentElement)s+=':nth-of-type('+i+')';" +
+                        "p.unshift(s);node=node.parentElement}return p.join(' > ')}" +
+                        "var all=document.querySelectorAll('a,button,input,[role=button],li,span,div');" +
+                        "for(var i=0;i<all.length&&out.length<$limit;i++){var el=all[i];" +
+                        "var s=((el.innerText||el.value||'')+'').trim().replace(/\\s+/g,' ');" +
+                        "if(!s||s.length>80||s.indexOf(t)<0)continue;" +
+                        "out.push(cssPath(el)+' :: '+s.slice(0,60))}" +
+                        "return JSON.stringify(out)}catch(e){return '[]'}})()"
+                )
             )
+            return runCatching {
+                val array = org.json.JSONArray(raw)
+                (0 until array.length()).map { array.getString(it) }
+            }.getOrDefault(emptyList())
+        }
+
+    /** 页面指纹：URL + readyState + DOM 长度 + 标题，用来判断一次点击到底改了什么 */
+    suspend fun pageSignature(): String = jsonUnquote(
+        evaluate(
+            "(function(){var d=document;return (location.href||'')+'|'+(d.readyState||'')+'|'" +
+                "+(d.body?d.body.innerHTML.length:0)+'|'+((d.title||'').length)})()"
         )
-        return runCatching {
-            val array = org.json.JSONArray(raw)
-            (0 until array.length()).map { array.getString(it) }
-        }.getOrDefault(emptyList())
+    )
+
+    data class ActionSettle(
+        val urlChanged: Boolean,
+        val contentChanged: Boolean,
+        val settled: Boolean,
+        val currentUrl: String,
+    )
+
+    /**
+     * 点击/提交之后的等待。不能像 waitSettled 那样一上来就采样：
+     * 导航还没发起时 DOM 本来就是稳的，会误报「地址未变」。
+     * 先给 1.2s 观察窗，看到 URL 或内容变化后才等 readyState 完成 + 签名稳定。
+     */
+    suspend fun waitAfterAction(
+        beforeUrl: String,
+        beforeSignature: String,
+        timeoutMillis: Long = 5_000L,
+    ): ActionSettle {
+        val start = System.currentTimeMillis()
+        var sawChange = false
+        var lastSig = beforeSignature
+        var stableSince = 0L
+        while (System.currentTimeMillis() - start < timeoutMillis) {
+            val sig = pageSignature()
+            if (sig.startsWith("ERROR")) return ActionSettle(false, false, false, currentUrl)
+            val url = sig.substringBefore('|')
+            val ready = sig.split('|').getOrNull(1) == "complete"
+            if (sig != beforeSignature || url != beforeUrl) sawChange = true
+            if (!sawChange) {
+                // 观察窗内什么都没变：这次点击没有触发跳转或渲染
+                if (System.currentTimeMillis() - start > 1_200L) {
+                    return ActionSettle(false, false, true, beforeUrl)
+                }
+            } else if (ready && sig == lastSig) {
+                if (stableSince == 0L) stableSince = System.currentTimeMillis()
+                if (System.currentTimeMillis() - stableSince >= 400L) {
+                    return ActionSettle(url != beforeUrl, sig != beforeSignature, true, url)
+                }
+            } else {
+                lastSig = sig
+                stableSince = 0L
+            }
+            delay(200)
+        }
+        return ActionSettle(currentUrl != beforeUrl, sawChange, false, currentUrl)
     }
 
     /** 页面尺寸 */

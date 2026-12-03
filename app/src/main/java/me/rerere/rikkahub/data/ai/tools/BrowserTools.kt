@@ -192,6 +192,7 @@ object BrowserTools {
                     session.highlight(selector)
                     val preview = session.screenshotThumbnail()
                     val beforeUrl = session.currentUrl
+                    val beforeSig = session.pageSignature()
                     val result = session.click(selector)
                     session.clearHighlight(selector)
                     val parts = mutableListOf<UIMessagePart>()
@@ -213,18 +214,18 @@ object BrowserTools {
                             ),
                         )
                     } else {
-                        // 点击会触发跳转/异步渲染，不等就直接读会读到旧 DOM
-                        val settled = session.waitSettled()
+                        // 点击可能触发跳转或异步渲染：先观察 1.2s，有变化再等稳定
+                        val settle = session.waitAfterAction(beforeUrl, beforeSig)
                         parts.add(
                             UIMessagePart.Text(
                                 buildString {
                                     appendLine("click: $result")
-                                    appendLine("页面: ${if (settled) "已稳定" else "3 秒内仍在变化，可能需要 wait_for 等加载"}")
-                                    if (session.currentUrl != beforeUrl) {
-                                        appendLine("导航: ${beforeUrl.ifBlank { "(空白)" }} -> ${session.currentUrl}")
-                                    } else {
-                                        appendLine("导航: 地址未变（可能是局部刷新）")
+                                    when {
+                                        settle.urlChanged -> appendLine("导航: ${beforeUrl.ifBlank { "(空白)" }} -> ${settle.currentUrl}")
+                                        settle.contentChanged -> appendLine("导航: 地址未变，页面内容有更新")
+                                        else -> appendLine("导航: 未检测到跳转或内容变化（可能只改了样式，或需要更长等待）")
                                     }
+                                    appendLine("页面: ${if (settle.settled) "已稳定" else "5 秒内没稳定，可能需要 wait_for 等加载"}")
                                 }.trim(),
                             ),
                         )
@@ -242,17 +243,18 @@ object BrowserTools {
                 "submit" -> {
                     val selector = params.string("selector") ?: error("selector is required")
                     val beforeUrl = session.currentUrl
+                    val beforeSig = session.pageSignature()
                     val result = session.submit(selector)
                     val report = buildString {
                         appendLine("submit: $result")
                         if (result == "OK") {
-                            val settled = session.waitSettled()
-                            appendLine("页面: ${if (settled) "已稳定" else "3 秒内仍在变化，可能需要 wait_for 等加载"}")
-                            if (session.currentUrl != beforeUrl) {
-                                appendLine("导航: ${beforeUrl.ifBlank { "(空白)" }} -> ${session.currentUrl}")
-                            } else {
-                                appendLine("导航: 地址未变（可能是 Ajax 提交）")
+                            val settle = session.waitAfterAction(beforeUrl, beforeSig)
+                            when {
+                                settle.urlChanged -> appendLine("导航: ${beforeUrl.ifBlank { "(空白)" }} -> ${settle.currentUrl}")
+                                settle.contentChanged -> appendLine("导航: 地址未变，页面内容有更新（多为 Ajax 提交）")
+                                else -> appendLine("导航: 未检测到跳转或内容变化")
                             }
+                            appendLine("页面: ${if (settle.settled) "已稳定" else "5 秒内没稳定，可能需要 wait_for 等加载"}")
                         } else if (result == "NO_FORM") {
                             appendLine("这个元素不属于任何 form，改用 click 点提交按钮")
                         }
