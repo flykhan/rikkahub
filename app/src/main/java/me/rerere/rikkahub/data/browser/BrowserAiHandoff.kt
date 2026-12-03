@@ -20,16 +20,26 @@ object BrowserAiHandoff {
         val url: String,
         val title: String,
         val text: String,
+        /** 页面上的链接，正文抓不全时 AI 还能顺着链接继续看 */
+        val links: List<String> = emptyList(),
     ) {
         /** 交给 AI 的消息正文 */
         fun toMessage(): String = buildString {
             appendLine("请处理这个网页：")
             if (title.isNotBlank()) appendLine("标题：$title")
             appendLine("网址：$url")
-            if (text.isNotBlank()) {
+            if (text.isBlank()) {
+                appendLine()
+                appendLine("（正文没抓到，可能是空页或还没渲染完；需要的话用 browser 工具重新打开这个地址读取）")
+            } else {
                 appendLine()
                 appendLine("页面正文：")
                 append(text)
+            }
+            if (links.isNotEmpty()) {
+                appendLine()
+                appendLine("页面链接：")
+                links.forEach { appendLine("- $it") }
             }
         }
     }

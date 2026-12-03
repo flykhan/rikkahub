@@ -115,6 +115,8 @@ fun BrowserPage() {
     val toaster = LocalToaster.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    // 抓正文是异步的，防止连点两次菜单各发一遍
+    var handingOff by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val bookmarks = remember { BrowserBookmarks(context) }
     val stateStore = remember { BrowserStateStore(context) }
@@ -461,23 +463,49 @@ fun BrowserPage() {
                     supporting = "抓正文，回对话直接发送",
                 ) {
                     showMenu = false
-                    if (address.isBlank()) {
+                    if (handingOff) {
+                        toaster.show("正在交接当前页，稍等一下", type = ToastType.Warning)
+                    } else if (address.isBlank()) {
                         toaster.show("先打开一个页面", type = ToastType.Warning)
                     } else {
                         val pageUrl = address
                         val pageTitle = tabs[currentTab].title
+                        handingOff = true
                         toaster.show("正在把页面交给 AI…")
                         scope.launch {
-                            val raw = runCatching { session.readText() }.getOrNull().orEmpty().trim()
-                            val body = if (raw.length > BrowserAiHandoff.MAX_TEXT_CHARS) {
-                                raw.take(BrowserAiHandoff.MAX_TEXT_CHARS) + "\n…（正文过长，已截断）"
-                            } else {
-                                raw
+                            try {
+                                val raw = runCatching { session.readText() }.getOrNull().orEmpty().trim()
+                                val body = if (raw.length > BrowserAiHandoff.MAX_TEXT_CHARS) {
+                                    raw.take(BrowserAiHandoff.MAX_TEXT_CHARS) + "\n…（正文过长，已截断）"
+                                } else {
+                                    raw
+                                }
+                                // 顺手带上前 20 个链接：有些页面正文抓不全，AI 还能顺着链接继续
+                                val links = runCatching {
+                                    val json = session.evaluate(
+                                        "(function(){try{var o=[];var as=document.querySelectorAll('a[href]');" +
+                                            "for(var i=0;i<as.length&&o.length<20;i++){var a=as[i];" +
+                                            "var t=((a.innerText||a.title||'')+'').trim().replace(/\\s+/g,' ').slice(0,60);" +
+                                            "if(!t)continue;o.push(t+' -> '+a.href)}return JSON.stringify(o)}catch(e){return '[]'}})()"
+                                    )
+                                    val arr = org.json.JSONArray(BrowserSession.jsonUnquote(json))
+                                    (0 until arr.length()).map { arr.getString(it) }
+                                }.getOrDefault(emptyList())
+                                if (body.isBlank()) {
+                                    toaster.show("正文为空，只把地址和链接交给 AI", type = ToastType.Warning)
+                                }
+                                BrowserAiHandoff.offer(
+                                    BrowserAiHandoff.Payload(
+                                        url = pageUrl,
+                                        title = pageTitle,
+                                        text = body,
+                                        links = links,
+                                    )
+                                )
+                                navController.popBackStack()
+                            } finally {
+                                handingOff = false
                             }
-                            BrowserAiHandoff.offer(
-                                BrowserAiHandoff.Payload(url = pageUrl, title = pageTitle, text = body)
-                            )
-                            navController.popBackStack()
                         }
                     }
                 }
