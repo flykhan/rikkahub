@@ -111,6 +111,7 @@ class ChatToolFactory(
                 parentTools = tools,
                 defaultKind = settings.subagent.defaultKind,
                 maxConcurrency = settings.subagent.maxConcurrency,
+                sandboxOnly = settings.subagent.sandboxOnly,
             )
         } else {
             tools

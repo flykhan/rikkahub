@@ -97,6 +97,7 @@ object SubagentTools {
         parentTools: List<Tool>,
         defaultKind: SubagentKind,
         maxConcurrency: Int = 3,
+        sandboxOnly: Boolean = true,
     ): Tool = Tool(
         name = NAME,
         description = """
@@ -108,7 +109,7 @@ object SubagentTools {
             - kind: explore（只读侦察）/ plan（只读方案）/ worker（可写）/ general（兜底）
             - task: 任务描述，越具体越好
             - write_paths: kind=worker 时的可写路径前缀，例如 ['/workspace/src']
-            - max_turns: 可选，轮次上限
+            - max_turns: 可选，轮次上限，侦察/核查类任务建议 12-20，8 轮往往跑不完
         """.trimIndent().replace("\n", " "),
         parameters = { subagentToolSchema() },
         needsApproval = { false },
@@ -154,7 +155,7 @@ object SubagentTools {
                 val planOutcome = runner.run(
                     kind = SubagentKind.PLAN,
                     task = "为下面任务写一份执行计划（只写计划，不要动手执行）：\n${target.task}",
-                    tools = toolsFor(SubagentKind.PLAN, parentTools),
+                    tools = toolsFor(SubagentKind.PLAN, parentTools, sandboxOnly),
                     maxTurns = 8,
                 )
                 val planId = runner.savePlan(target.task, planOutcome.text)
@@ -181,7 +182,7 @@ object SubagentTools {
                             runner.run(
                                 kind = request.kind,
                                 task = request.task,
-                                tools = toolsFor(request.kind, parentTools),
+                                tools = toolsFor(request.kind, parentTools, sandboxOnly),
                                 maxTurns = request.maxTurns,
                                 writePaths = request.writePaths,
                             )
@@ -215,12 +216,18 @@ object SubagentTools {
         return null
     }
 
-    private fun toolsFor(kind: SubagentKind, parentTools: List<Tool>): List<Tool> {
+    private fun toolsFor(
+        kind: SubagentKind,
+        parentTools: List<Tool>,
+        sandboxOnly: Boolean,
+    ): List<Tool> {
         val withoutSelf = parentTools.filter { it.name != NAME }
+        // 默认把 MCP 服务器工具摘掉：子代理只在手机沙箱里干活，不会把 /workspace 当成服务器目录
+        val scoped = if (sandboxOnly) withoutSelf.filter { !it.name.startsWith("mcp__") } else withoutSelf
         return when (kind) {
             SubagentKind.EXPLORE, SubagentKind.PLAN ->
-                withoutSelf.filter { it.name !in WRITE_TOOL_NAMES }
-            SubagentKind.WORKER, SubagentKind.GENERAL -> withoutSelf
+                scoped.filter { it.name !in WRITE_TOOL_NAMES }
+            SubagentKind.WORKER, SubagentKind.GENERAL -> scoped
         }
     }
 

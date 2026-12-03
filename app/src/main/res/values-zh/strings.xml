@@ -1152,6 +1152,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="subagent_enabled">启用子代理</string>
   <string name="subagent_enabled_desc">允许 AI 把一个完整子任务交给独立子代理执行，只收回结论，不占用主对话上下文</string>
   <string name="subagent_concurrency">并发上限：%1$d</string>
+  <string name="subagent_sandbox_only">只用沙箱工具</string>
+  <string name="subagent_sandbox_only_desc">不把 MCP 服务器工具交给子代理：/workspace 始终指手机沙箱，不会和服务器上的同名路径混淆</string>
   <string name="subagent_turn_limit">轮次上限：%1$d</string>
   <string name="subagent_turn_limit_desc">单个子代理最多跑多少轮，轮次越多消耗越高</string>
   <string name="subagent_default_kind">默认类型</string>

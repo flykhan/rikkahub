@@ -1169,6 +1169,8 @@
   <string name="subagent_enabled">Enable subagents</string>
   <string name="subagent_enabled_desc">Let the AI hand a whole subtask to an isolated subagent and get back only the conclusion</string>
   <string name="subagent_concurrency">Max concurrency: %1$d</string>
+  <string name="subagent_sandbox_only">Sandbox tools only</string>
+  <string name="subagent_sandbox_only_desc">Subagents get no MCP tools, so /workspace always means the phone sandbox instead of a same-named path on your server.</string>
   <string name="subagent_turn_limit">Turn limit: %1$d</string>
   <string name="subagent_turn_limit_desc">Hard cap for a single subagent. More turns cost more tokens.</string>
   <string name="subagent_default_kind">Default kind</string>

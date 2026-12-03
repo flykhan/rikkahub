@@ -28,6 +28,11 @@ data class SubagentSettings(
     /** 每个并发槽位一个模型；空则用 fastModel */
     val slotModelIds: List<Uuid> = emptyList(),
     val defaultKind: SubagentKind = SubagentKind.GENERAL,
+    /**
+     * 子代理只拿沙箱工具，不给 mcp__* 服务器工具。
+     * 开着时 /workspace 只会指手机沙箱，不会和服务器上的同名路径混在一起。
+     */
+    val sandboxOnly: Boolean = true,
 )
 
 /** 单个子代理的执行结果 */
