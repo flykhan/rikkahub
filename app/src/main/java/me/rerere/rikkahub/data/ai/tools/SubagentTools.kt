@@ -210,7 +210,11 @@ object SubagentTools {
                     },
                     note = planOutcome.error,
                 )
-                val planId = runner.savePlan(workers.joinToString("\n") { it.task }, planOutcome.text)
+                val planId = runner.savePlan(
+                    workers.joinToString("\n") { it.task },
+                    planOutcome.text,
+                    workerTasks = workers.map { it.task },
+                )
                 return@Tool listOf(
                     UIMessagePart.Text(
                         buildString {
@@ -226,15 +230,24 @@ object SubagentTools {
             }
             // 批准的计划必须真正交给 worker。原来这里只 consume（删文件），计划正文被丢掉，
             // 用户批完等于白看：worker 拿到的还是最初那句任务描述。
-            val approvedPlan = approvedPlanId
-                ?.let { runner.loadPlan(it) }
-                ?.takeIf { it.isNotBlank() }
+            val planRecord = approvedPlanId?.let { runner.loadPlanRecord(it) }
+            val approvedPlan = planRecord?.plan?.takeIf { it.isNotBlank() }
             // 带了 plan_id 却取不回来（过期/已用过）不能静默当没批准就执行，那等于绕过审批
             if (approvedPlanId != null && approvedPlan == null) {
                 return@Tool listOf(
                     UIMessagePart.Text(
                         "PLAN_EXPIRED: 计划已过期或已被使用（有效期 10 分钟）。" +
                             "请重新调用 spawn_agent（不带 approved_plan_id）重新出计划再批准。",
+                    ),
+                )
+            }
+            // 批准后派的人必须和出计划时一致，否则 A 的计划会落到 B 头上
+            val plannedTasks = planRecord?.workerTasks.orEmpty().map { it.trim() }
+            if (plannedTasks.isNotEmpty() && plannedTasks != workers.map { it.task.trim() }) {
+                return@Tool listOf(
+                    UIMessagePart.Text(
+                        "PLAN_MISMATCH: 这次的任务清单和出计划时不一致（有人被增删或换了顺序），" +
+                            "按位置套用计划会错配。请不带 approved_plan_id 重新出计划。",
                     ),
                 )
             }

@@ -145,8 +145,8 @@ class SubagentRunner(
         }
     }
 
-    /** 保存审批前的执行计划，返回 planId；10 分钟过期 */
-    fun savePlan(task: String, plan: String): String {
+    /** 保存审批前的执行计划，返回 planId；10 分钟过期。workerTasks 用来校验批准后派的人没被换过 */
+    fun savePlan(task: String, plan: String, workerTasks: List<String> = emptyList()): String {
         val id = Uuid.random().toString()
         runCatching {
             val dir = File(context.filesDir, PLAN_DIR).apply { mkdirs() }
@@ -155,18 +155,26 @@ class SubagentRunner(
                 ?.forEach { it.delete() }
             File(dir, "$id.json").writeText(
                 JsonInstant.encodeToString(
-                    PlanRecord(task = task, plan = plan, createdAt = System.currentTimeMillis())
+                    PlanRecord(
+                        task = task,
+                        plan = plan,
+                        createdAt = System.currentTimeMillis(),
+                        workerTasks = workerTasks,
+                    )
                 )
             )
         }
         return id
     }
 
-    fun loadPlan(id: String): String? = runCatching {
+    fun loadPlan(id: String): String? = loadPlanRecord(id)?.plan
+
+    /** 连同 worker 清单一起取回，供批准时校验「派的人」没变 */
+    fun loadPlanRecord(id: String): PlanRecord? = runCatching {
         val file = File(File(context.filesDir, PLAN_DIR), "$id.json")
         if (!file.isFile) return null
         if (System.currentTimeMillis() - file.lastModified() > PLAN_TTL_MS) return null
-        JsonInstant.decodeFromString<PlanRecord>(file.readText()).plan
+        JsonInstant.decodeFromString<PlanRecord>(file.readText())
     }.getOrNull()
 
     fun consumePlan(id: String) {
@@ -242,10 +250,12 @@ class SubagentRunner(
 }
 
 @kotlinx.serialization.Serializable
-private data class PlanRecord(
+data class PlanRecord(
     val task: String,
     val plan: String,
     val createdAt: Long,
+    /** 出计划时的 worker 任务清单；批准时用来防止增减/换序导致计划错配 */
+    val workerTasks: List<String> = emptyList(),
 )
 
 /** 用户在聊天里点了「停止」：让循环自己抛出来，走统一的失败分支 */

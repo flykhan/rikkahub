@@ -26,6 +26,8 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -82,6 +84,9 @@ class BrowserSession(private val appContext: Context) {
     /** open() 期间用来识别旧页面迟到事件的地址 */
     private var staleUrlAtOpen: String? = null
     private var pendingOpenTarget: String? = null
+
+    /** open 串行化：waiter 列表和上面两个字段都是单槽的，并发 open 会互相唤醒/清标记 */
+    private val openMutex = Mutex()
 
     val currentUrl: String get() = url
     val title: String get() = pageTitle
@@ -208,7 +213,7 @@ class BrowserSession(private val appContext: Context) {
     }
 
     /** 打开 URL，等待 onPageFinished；超时返回 TIMEOUT，加载失败返回 LOAD_ERROR: ... */
-    suspend fun open(target: String, timeoutMillis: Long = 25_000L): String =
+    suspend fun open(target: String, timeoutMillis: Long = 25_000L): String = openMutex.withLock {
         withContext(Dispatchers.Main) {
             val view = ensureView()
             // 记下进入 open 之前的地址：旧页面在 loadUrl 之后迟到的 finished 事件要按这个认出来
@@ -227,6 +232,7 @@ class BrowserSession(private val appContext: Context) {
                 staleUrlAtOpen = null
             }
         }
+    }
 
     /** UI 直接导航（不等待） */
     fun loadUrl(target: String) {
