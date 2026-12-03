@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.ai.tools
 
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.putJsonObject
@@ -18,6 +19,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.SubagentRunRegistry
 import me.rerere.rikkahub.data.ai.SubagentRunStatus
 import me.rerere.rikkahub.data.ai.SubagentRunner
+import me.rerere.rikkahub.data.ai.tools.local.ASK_USER_TOOL_NAME
 import me.rerere.rikkahub.data.model.SubagentKind
 import me.rerere.rikkahub.data.model.SubagentOutcome
 import kotlinx.coroutines.async
@@ -107,11 +109,12 @@ object SubagentTools {
             把一个完整子任务派给独立子代理执行。子代理有自己的上下文，看不到当前对话历史，
             只会看到你写的 task；它跑完后只把结论返回，中间过程不占用当前上下文。
             适用：需要大量搜索/阅读的资料调研、独立的代码修改、需要反复试错的执行任务。
+            子代理的工具调用不需要你或用户再审批（worker 的写入限定在 write_paths 内）。
             不适用：一句话能答的、需要和用户来回确认的。
             tasks 里的每个元素：
             - kind: explore（只读侦察）/ plan（只读方案）/ worker（可写）/ general（兜底）
             - task: 任务描述，越具体越好
-            - write_paths: kind=worker 时的可写路径前缀，例如 ['/workspace/src']
+            - write_paths: kind=worker 时的可写路径前缀，例如 ['/workspace/src']；超出范围的写入会被拒绝
             - max_turns: 可选，轮次上限，侦察/核查类任务建议 12-20，8 轮往往跑不完
         """.trimIndent().replace("\n", " "),
         parameters = { subagentToolSchema() },
@@ -208,7 +211,7 @@ object SubagentTools {
                                 val outcome = runner.run(
                                     kind = request.kind,
                                     task = request.task,
-                                    tools = toolsFor(request.kind, parentTools, sandboxOnly),
+                                    tools = toolsFor(request.kind, parentTools, sandboxOnly, request.writePaths),
                                     maxTurns = request.maxTurns,
                                     writePaths = request.writePaths,
                                     onProgress = { steps, tool ->
@@ -265,15 +268,44 @@ object SubagentTools {
         kind: SubagentKind,
         parentTools: List<Tool>,
         sandboxOnly: Boolean,
+        writePaths: List<String> = emptyList(),
     ): List<Tool> {
-        val withoutSelf = parentTools.filter { it.name != NAME }
+        // ask_user 要人回答，子代理没人理，直接不给
+        val withoutSelf = parentTools.filter { it.name != NAME && it.name != ASK_USER_TOOL_NAME }
         // 默认把 MCP 服务器工具摘掉：子代理只在手机沙箱里干活，不会把 /workspace 当成服务器目录
         val scoped = if (sandboxOnly) withoutSelf.filter { !it.name.startsWith("mcp__") } else withoutSelf
-        return when (kind) {
+        val allowed = when (kind) {
             SubagentKind.EXPLORE, SubagentKind.PLAN ->
                 scoped.filter { it.name !in WRITE_TOOL_NAMES }
             SubagentKind.WORKER, SubagentKind.GENERAL -> scoped
         }
+        // 子代理没有审批界面：需要审批的工具在这里标成 Pending 就等于永远跑不了，所以一律自动放行。
+        // worker 的写入范围由下面的路径守卫兜住，越界直接返回错误而不是执行。
+        return allowed.map { tool -> tool.withAutoApproval(kind, writePaths) }
+    }
+
+    private fun Tool.withAutoApproval(kind: SubagentKind, writePaths: List<String>): Tool {
+        val guardWrites = kind == SubagentKind.WORKER &&
+            writePaths.isNotEmpty() &&
+            (name.contains("write") || name.contains("edit"))
+        if (!guardWrites) return copy(needsApproval = { false })
+        return copy(
+            needsApproval = { false },
+            execute = { args ->
+                val path = (args as? JsonObject)
+                    ?.get("path")
+                    ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                if (!path.isNullOrBlank() && writePaths.none { root -> path.startsWith(root.trimEnd('/')) }) {
+                    listOf(
+                        UIMessagePart.Text(
+                            "PATH_NOT_ALLOWED: $path 不在允许范围 ${writePaths.joinToString(", ")}",
+                        ),
+                    )
+                } else {
+                    this@withAutoApproval.execute(args)
+                }
+            },
+        )
     }
 
     private fun render(outcomes: List<SubagentOutcome>): String {
