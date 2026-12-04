@@ -14,6 +14,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.browser.BrowserSession
 import me.rerere.rikkahub.data.browser.BrowserSessionManager
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * 内置浏览器工具。
@@ -45,7 +46,7 @@ object BrowserTools {
         "screenshot", "back", "reload", "close", "status",
     )
 
-    fun create(manager: BrowserSessionManager): Tool = Tool(
+    fun create(manager: BrowserSessionManager, workspaceFilesDir: File? = null): Tool = Tool(
         name = NAME,
         description = """
             应用内置的真实浏览器。你操作的就是用户在浏览器页看到的同一个页面（同一份登录态、表单、滚动位置），
@@ -53,7 +54,7 @@ object BrowserTools {
             不要在沙箱里安装浏览器，也不要用 node/curl 去抓 HTML——动态页面抓不到内容，browser 工具可以。
             先 open 打开地址（如 open action=open url=flykhan.com），再按需 read / click / type / scroll / screenshot。
             action 取值：open, read, html, click, type, submit, scroll, wait_for, evaluate, exists, links, screenshot, back, reload, close, status。
-            - open: 打开 url，返回标题和正文摘要
+            - open: 打开 url，返回标题和正文摘要；本地文件写 file://workspace/out/a.html（workspace 指工作区根目录）
             - read: 读取当前页面正文（可带 selector；max_chars 控制长度，默认 12000）
             - html: 读取当前页 HTML（截断 64KB）
             - click: 点击 selector 匹配的第一个元素。点击后会自动等页面稳定，并告诉你是否跳转/内容有变化；
@@ -62,7 +63,7 @@ object BrowserTools {
             - submit: 提交 selector 所在表单（或它本身是 form 时直接提交），之后同样会等待页面稳定
             - scroll: 滚动页面，dy 正数向下
             - wait_for: 等 selector 出现，timeout 毫秒（默认 8000），适合点击后等加载
-            - evaluate: 在页面里执行一小段 JS，返回结果（只读探查用，别拿它改数据）
+            - evaluate: 在页面里执行一小段 JS 并返回结果，表达式和语句都行（表达式给值本身，语句给最后一句的值；只读探查用，别拿它改数据）
             - exists: 判断 selector 是否存在
             - links: 列出当前页可见链接（文本 -> href），用来找下一步该点哪
             - screenshot: 截取当前页面
@@ -124,7 +125,7 @@ object BrowserTools {
             }
             try {
                 audit(action, params.toString().take(200))
-                runAction(session, action, params)
+                runAction(session, action, params, workspaceFilesDir)
             } finally {
                 session.endAiAction()
             }
@@ -135,10 +136,11 @@ object BrowserTools {
         session: BrowserSession,
         action: String,
         params: JsonObject,
+        workspaceFilesDir: File?,
     ): List<UIMessagePart> {
         return when (action) {
                 "open" -> {
-                    val url = normalizeUrl(params.string("url") ?: error("url is required"))
+                    val url = resolveTarget(params.string("url") ?: error("url is required"), workspaceFilesDir)
                     val title = session.open(url)
                     if (title.startsWith("LOAD_ERROR")) {
                         listOf(UIMessagePart.Text(title))
@@ -279,14 +281,7 @@ object BrowserTools {
 
                 "evaluate" -> {
                     val js = params.string("js") ?: error("js is required")
-                    val raw = session.evaluate(
-                        "(function(){try{var v=(function(){${js}\n})();return String(v)}catch(e){return 'ERROR:'+e}})()",
-                    )
-                    listOf(
-                        UIMessagePart.Text(
-                            me.rerere.rikkahub.data.browser.BrowserSession.jsonUnquote(raw).take(12_000),
-                        ),
-                    )
+                    listOf(UIMessagePart.Text(evaluateJs(session, js)))
                 }
 
                 "exists" -> {
@@ -319,10 +314,11 @@ object BrowserTools {
                 "screenshot" -> {
                     val bitmap = session.screenshot()
                     if (bitmap == null) {
+                        val why = session.lastScreenshotNote ?: "拿不到画面"
                         listOf(
                             UIMessagePart.Text(
-                                "SCREENSHOT_UNAVAILABLE: 浏览器页没有挂在前台，拿不到真实画面。" +
-                                    "需要看图请先打开浏览器页再试；只想读内容就继续用 read。",
+                                "SCREENSHOT_UNAVAILABLE: $why。" +
+                                    "要看画面请让用户先打开浏览器页；只想读内容就继续用 read。",
                             ),
                         )
                     } else {
@@ -345,6 +341,35 @@ object BrowserTools {
         }
     }
 
+    /**
+     * 执行一段 JS 并把结果带回来。
+     *
+     * 老写法把 js 直接塞进 `(function(){ <js> })()`：写 `1+1` 就成了没有 return 的函数体，
+     * 返回值永远是 undefined——模型拿到 "undefined" 只会以为页面里什么都没有。
+     * 现在先用 eval 求值：表达式给值本身，语句给最后一句的完成值；
+     * 页面 CSP 禁了 eval 才退回「只能写表达式」的模式。
+     */
+    private suspend fun evaluateJs(session: BrowserSession, js: String): String {
+        val raw = session.evaluate(
+            "(function(){try{return __browserSer(eval(${BrowserSession.jsonQuote(js)}))}catch(e){" +
+                "if(e&&(e.name==='EvalError'||String(e).indexOf('unsafe-eval')>=0))return '__NO_EVAL__';" +
+                "return 'ERROR:'+(e&&e.message||e)}" +
+                "function __browserSer(r){if(r===undefined)return '(undefined)';if(r===null)return 'null';" +
+                "var t=typeof r;if(t==='object'){try{return JSON.stringify(r)}catch(e2){return String(r)}}" +
+                "return String(r)}})()",
+        )
+        val out = BrowserSession.jsonUnquote(raw)
+        if (out != "__NO_EVAL__") return out.take(12_000).ifBlank { "(empty)" }
+        // 页面禁了 eval：退回表达式模式，语句会编译失败（返回空）
+        val expr = BrowserSession.jsonUnquote(
+            session.evaluate(
+                "(function(){try{return String((${js}))}catch(e){return 'ERROR:'+(e&&e.message||e)}})()",
+            ),
+        )
+        return expr.take(12_000)
+            .ifBlank { "(empty：这个页面禁用了 eval，JS 得写成单个表达式，比如 document.title)" }
+    }
+
     private fun normalizeUrl(raw: String): String {
         val trimmed = raw.trim()
         return when {
@@ -352,6 +377,23 @@ object BrowserTools {
             trimmed.startsWith("about:") || trimmed.startsWith("file:") -> trimmed
             else -> "https://$trimmed"
         }
+    }
+
+    /**
+     * 把模型给的地址变成真正能加载的 URL。
+     *
+     * `file://workspace/out/a.html` 里的 /workspace 是 proot 里的视角，WebView 看不到；
+     * 这里换成工作区在宿主上的真实目录，本地预览就不用再起 HTTP 服务了。
+     * 只允许落在工作区目录内，防止 ../ 跳出去读别的文件。
+     */
+    private fun resolveTarget(raw: String, workspaceFilesDir: File?): String {
+        val url = normalizeUrl(raw)
+        if (!url.startsWith("file://workspace")) return url
+        val base = workspaceFilesDir?.let { runCatching { it.canonicalFile }.getOrNull() } ?: return url
+        val rel = url.removePrefix("file://workspace").trimStart('/')
+        val file = runCatching { File(base, rel).canonicalFile }.getOrNull() ?: return url
+        if (!file.path.startsWith(base.path)) return url
+        return "file://" + file.path
     }
 
     private fun Bitmap.toDataUrl(): String {

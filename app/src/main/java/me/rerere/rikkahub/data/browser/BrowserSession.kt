@@ -114,6 +114,12 @@ class BrowserSession(private val appContext: Context) {
             setSupportMultipleWindows(false)
             // 不少站点的主资源是 http，混用会被直接拦掉
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            // 本地文件：默认 allowFileAccess=false，file:// 一律 ERR_ACCESS_DENIED，
+            // 「预览自己生成/下载的 HTML」这条路直接断掉。这里放开 file 与 content，
+            // 但不开 universal —— file 页面不能借这个身份去访问网络，免得多一个偷数据的口子。
+            allowFileAccess = true
+            allowContentAccess = true
+            allowFileAccessFromFileURLs = true
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -468,9 +474,14 @@ class BrowserSession(private val appContext: Context) {
         width to contentHeight.coerceIn(1, 20000)
     }
 
-    /** 把当前页面画成位图（没挂到窗口上也能画） */
+    /** 上一次截图没成功的原因，给工具层拼提示用：模型据此判断该等下加载还是该请用户打开浏览器页 */
+    var lastScreenshotNote: String? = null
+        private set
+
+    /** 把当前页面画成位图（页面已经挂到窗口上时才可靠） */
     suspend fun screenshot(maxHeight: Int = 4000): Bitmap? = withContext(Dispatchers.Main) {
         val view = ensureView()
+        lastScreenshotNote = null
         runCatching {
             val metrics = view.resources.displayMetrics
             val attached = view.isAttachedToWindow
@@ -505,6 +516,7 @@ class BrowserSession(private val appContext: Context) {
                 // 未挂载时画出来全是白/透明，说明这张图没有内容：返回 null 让上层给文字，别扔白块。
                 // 已挂载的页面不判空白——它可能本来就是白底，误判成失败更糟
                 if (!attached && bitmap.isBlankShot()) {
+                    lastScreenshotNote = "WebView 没有挂在窗口上（浏览器页没打开），离屏画出来是空白"
                     Log.w(TAG, "screenshot is blank (webview not attached?)")
                     null
                 } else {
@@ -514,7 +526,10 @@ class BrowserSession(private val appContext: Context) {
                 view.setLayerType(previousLayer, null)
             }
             shot
-        }.onFailure { Log.w(TAG, "screenshot failed", it) }.getOrNull()
+        }.onFailure {
+            lastScreenshotNote = "绘制抛异常：${it.javaClass.simpleName} ${it.message.orEmpty()}".trim()
+            Log.w(TAG, "screenshot failed", it)
+        }.getOrNull()
     }
 
     /** 忽略协议与尾斜杠的 URL 比较：重定向到同一地址时不该误判成「旧页面」 */

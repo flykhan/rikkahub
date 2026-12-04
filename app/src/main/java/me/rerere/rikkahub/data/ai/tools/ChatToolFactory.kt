@@ -62,6 +62,15 @@ class ChatToolFactory(
     ): List<Tool> {
         val workspaceTools =
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
+        // 内置浏览器解析 file://workspace/... 用：proot 里的 /workspace 就是工作区在宿主上的 files 目录
+        val browserWorkspaceDir = assistant.workspaceId?.toString()?.let { id ->
+            try {
+                workspaceRepository.localFilesDir(id)
+            } catch (e: Exception) {
+                Log.w(TAG, "resolve workspace dir for browser failed", e)
+                null
+            }
+        }
         val tools = buildList {
             if (assistant.enableMemory) {
                 addAll(buildMemoryTools(memoryRepository, assistant.memoryId))
@@ -71,7 +80,7 @@ class ChatToolFactory(
             }
             addAll(localTools.getTools(assistant.localTools))
             if (assistant.enableBrowser) {
-                add(BrowserTools.create(browserSessionManager))
+                add(BrowserTools.create(browserSessionManager, browserWorkspaceDir))
             }
             if (assistant.enableRecentChatsReference) {
                 addAll(createConversationTools(conversationRepository, assistant.id))

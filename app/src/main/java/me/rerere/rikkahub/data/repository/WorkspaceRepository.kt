@@ -255,6 +255,17 @@ class WorkspaceRepository(
         }
     }
 
+    /**
+     * 该工作区在宿主上的 files 目录；远程工作区或记录不存在时返回 null。
+     * 给内置浏览器解析 `file://workspace/...` 用：proot 里看到的 `/workspace` 就是这个目录，
+     * 浏览器要拿真实路径才打得开。
+     */
+    suspend fun localFilesDir(id: String): java.io.File? {
+        val workspace = dao.getById(id) ?: return null
+        if (!workspace.capabilities().localFiles) return null
+        return manager.filesDir(workspace.root)
+    }
+
     suspend fun listFiles(
         id: String,
         area: WorkspaceStorageArea,
