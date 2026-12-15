@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="me.rerere.workspace.RootfsPathResolutionTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-15T21:41:05.172Z" hostname="fedora" time="0.012">
+  <properties/>
+  <testcase name="workspacePathStillResolvesToFilesArea" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.001"/>
+  <testcase name="unknownAbsolutePathFallsBackToRootfsInterior" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.001"/>
+  <testcase name="traversalOutOfBindMountIsRejected" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.002"/>
+  <testcase name="readsFileWrittenThroughBindMountPath" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.001"/>
+  <testcase name="extraMountsResolveAndCountAsWritableOnlyWhenPassed" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.001"/>
+  <testcase name="directoryPathIsNotReadableAsFile" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.002"/>
+  <testcase name="bindMountTargetDoesNotMatchLongerSiblingPrefix" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.0"/>
+  <testcase name="missingFileReportsOriginalAbsolutePath" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.001"/>
+  <testcase name="kernelFilesystemPathIsRejectedWithHint" classname="me.rerere.workspace.RootfsPathResolutionTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

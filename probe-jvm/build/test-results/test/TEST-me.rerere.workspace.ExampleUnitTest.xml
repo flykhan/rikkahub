@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="me.rerere.workspace.ExampleUnitTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-15T21:41:04.955Z" hostname="fedora" time="0.189">
+  <properties/>
+  <testcase name="commandRunsInsideWorkspaceFilesDirectory" classname="me.rerere.workspace.ExampleUnitTest" time="0.024"/>
+  <testcase name="fileOperationsWorkInsideWorkspaceRoot" classname="me.rerere.workspace.ExampleUnitTest" time="0.026"/>
+  <testcase name="rootfsRequiresShellEntryPoint" classname="me.rerere.workspace.ExampleUnitTest" time="0.002"/>
+  <testcase name="commandReceivesStdin" classname="me.rerere.workspace.ExampleUnitTest" time="0.004"/>
+  <testcase name="prootRunnerRequiresRootfs" classname="me.rerere.workspace.ExampleUnitTest" time="0.003"/>
+  <testcase name="rootfsInstallerDownloadsAndExtractsTarGz" classname="me.rerere.workspace.ExampleUnitTest" time="0.073"/>
+  <testcase name="rootfsPatcherAppliesAndroidProotDefaults" classname="me.rerere.workspace.ExampleUnitTest" time="0.006"/>
+  <testcase name="pathEscapeIsRejected" classname="me.rerere.workspace.ExampleUnitTest" time="0.001"/>
+  <testcase name="commandOutputIsTruncatedAtLimit" classname="me.rerere.workspace.ExampleUnitTest" time="0.047"/>
+  <testcase name="commandWithoutStdinGetsImmediateEof" classname="me.rerere.workspace.ExampleUnitTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

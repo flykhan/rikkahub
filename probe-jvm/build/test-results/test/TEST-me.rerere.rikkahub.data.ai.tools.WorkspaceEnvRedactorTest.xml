@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-15T21:41:04.917Z" hostname="fedora" time="0.035">
+  <properties/>
+  <testcase name="privacy off keeps original text" classname="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" time="0.005"/>
+  <testcase name="short values are left alone" classname="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" time="0.012"/>
+  <testcase name="longest value wins so short values do not leave remnants" classname="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" time="0.016"/>
+  <testcase name="no variables means noop" classname="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" time="0.0"/>
+  <testcase name="long values are masked" classname="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" time="0.001"/>
+  <testcase name="json escaped forms are masked too" classname="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" time="0.0"/>
+  <testcase name="multiline values match line by line" classname="me.rerere.rikkahub.data.ai.tools.WorkspaceEnvRedactorTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

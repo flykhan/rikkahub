@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="me.rerere.workspace.ssh.SshWorkspaceBackendTest" tests="23" skipped="0" failures="0" errors="0" timestamp="2026-12-15T21:41:22.674Z" hostname="fedora" time="8.706">
+  <properties/>
+  <testcase name="missingWorkspaceDirectoryIsCreatedOnFirstUse" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.073"/>
+  <testcase name="interruptedSftpReadDoesNotBlockLaterOperations" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.403"/>
+  <testcase name="interruptedSftpOpenReturnsWithoutRetrying" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.087"/>
+  <testcase name="unknownHostKeyIsRejectedUntilTrusted" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.069"/>
+  <testcase name="shellStartsInWorkspaceDirWithRequestedPty" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.234"/>
+  <testcase name="changedHostKeyIsRejected" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.013"/>
+  <testcase name="privateKeyAuthentication" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.363"/>
+  <testcase name="wrongPasswordFailsWithoutLeakingCredentials" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.034"/>
+  <testcase name="idleConnectionIsClosedAndReopenedOnNextUse" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.598"/>
+  <testcase name="fileOperationsInWorkspaceArea" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.177"/>
+  <testcase name="connectionInUseIsNotClosedAsIdle" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="1.154"/>
+  <testcase name="absolutePathsAndSystemArea" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.1"/>
+  <testcase name="connectionCompletedDuringCloseIsReleased" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.023"/>
+  <testcase name="executeCommandInWorkingDirectory" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.555"/>
+  <testcase name="shellReportsConnectionLoss" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.09"/>
+  <testcase name="openShellKeepsConnectionFromIdleClose" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.722"/>
+  <testcase name="wildcardCharactersAreLiteral" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.093"/>
+  <testcase name="reconnectsAfterServerRestart" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.22"/>
+  <testcase name="closedPoolReleasesConnectionsAndSweeperThread" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.167"/>
+  <testcase name="commandTimeout" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.667"/>
+  <testcase name="commandIsNotRerunWhenExecRequestTimesOut" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="1.746"/>
+  <testcase name="interruptedConnectReturnsAndReleasesConnection" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="0.043"/>
+  <testcase name="abandonedSftpOpenThatTimesOutClosesConnection" classname="me.rerere.workspace.ssh.SshWorkspaceBackendTest" time="1.071"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
