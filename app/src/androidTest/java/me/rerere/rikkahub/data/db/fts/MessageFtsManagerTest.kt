@@ -41,7 +41,7 @@ class MessageFtsManagerTest {
 
     private fun open() {
         database = AppDatabaseFactory.create(context, File(directory, "db").path)
-        fts = MessageFtsManager(database)
+        fts = MessageFtsManager(AndroidFtsDriver(database), SimpleFtsDialect)
     }
 
     @Test

@@ -1,9 +1,12 @@
 package me.rerere.rikkahub.data.db.fts
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
+/**
+ * 查询串拼装是纯逻辑，跟驱动无关，所以放在 commonTest 里两端共跑。
+ */
 class FtsMatchQueryTest {
     private fun build(keyword: String) = buildFtsMatchQuery(keyword) { "<$it>" }
 
@@ -14,7 +17,7 @@ class FtsMatchQueryTest {
     }
 
     @Test
-    fun `sends ascii runs to simple_query and joins segments with AND`() {
+    fun `sends ascii runs to the dialect and joins segments with AND`() {
         assertEquals("<GPT4> AND NEAR(\"模\" \"型\", 2)", build("GPT4模型"))
         assertEquals("NEAR(\"周\" \"杰\" \"伦\", 3) AND <jay>", build("周杰伦 jay"))
     }

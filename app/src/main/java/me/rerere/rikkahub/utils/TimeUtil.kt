@@ -29,6 +29,13 @@ fun Instant.toLocalDateTime(): String {
         .format(localDateTime)
 }
 
+// kotlin.time.Instant（跨平台的领域层用这个）→ 上面那几个 java.time 格式化
+fun kotlin.time.Instant.toLocalDate(): String = toJavaInstant().toLocalDate()
+
+fun kotlin.time.Instant.toLocalDateTime(): String = toJavaInstant().toLocalDateTime()
+
+fun kotlin.time.Instant.toJavaInstant(): Instant = Instant.ofEpochMilli(toEpochMilliseconds())
+
 fun Instant.toLocalTime(): String {
     val zoneId = ZoneId.systemDefault()
     val localDateTime = this.atZone(zoneId).toLocalDateTime()

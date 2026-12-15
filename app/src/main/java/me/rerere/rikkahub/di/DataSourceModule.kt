@@ -28,7 +28,9 @@ import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.AppDatabase
 import me.rerere.rikkahub.data.db.AppDatabaseFactory
+import me.rerere.rikkahub.data.db.fts.AndroidFtsDriver
 import me.rerere.rikkahub.data.db.fts.MessageFtsManager
+import me.rerere.rikkahub.data.db.fts.SimpleFtsDialect
 import me.rerere.rikkahub.data.remote.ModelsDevUpdater
 import me.rerere.rikkahub.data.remote.RemoteFileStore
 import me.rerere.rikkahub.data.remote.RikkaHubAPI
@@ -134,7 +136,8 @@ val dataSourceModule = module {
     }
 
     single {
-        MessageFtsManager(get())
+        // FTS 的方言差异在驱动层：安卓用 requery + simple 分词，桌面用 unicode61
+        MessageFtsManager(AndroidFtsDriver(get()), SimpleFtsDialect)
     }
 
     single { McpManager(settingsStore = get(), appScope = get(), filesManager = get()) }
