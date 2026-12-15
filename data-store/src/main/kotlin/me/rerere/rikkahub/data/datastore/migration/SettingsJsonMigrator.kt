@@ -1,9 +1,9 @@
 package me.rerere.rikkahub.data.datastore.migration
 
-import android.util.Log
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import me.rerere.rikkahub.data.datastore.migration.Log
 import me.rerere.rikkahub.utils.JsonInstant
 
 private const val TAG = "SettingsJsonMigrator"

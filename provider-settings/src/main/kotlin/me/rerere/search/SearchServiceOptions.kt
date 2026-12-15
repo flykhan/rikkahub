@@ -6,6 +6,11 @@ import kotlin.reflect.KClass
 import kotlin.uuid.Uuid
 
 @Serializable
+data class SearchCommonOptions(
+    val resultSize: Int = 10
+)
+
+@Serializable
 sealed class SearchServiceOptions {
     abstract val id: Uuid
 

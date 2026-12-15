@@ -12,7 +12,7 @@ import kotlin.uuid.Uuid
  *
  * 读、写、判断有没有变化都从这里走，新增字段只要在 [SETTINGS_FIELDS] 里加一行。
  */
-internal class SettingsField<T, P : Any>(
+class SettingsField<T, P : Any>(
     val key: Preferences.Key<P>,
     val property: KProperty1<Settings, T>,
     private val set: Settings.(T) -> Settings,
@@ -76,7 +76,7 @@ private fun reasoningLevel(
     decode = { name -> ReasoningLevel.entries.find { it.name == name } ?: ReasoningLevel.AUTO },
 )
 
-internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
+val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsKeys) {
     listOf(
         // UI设置
         plain(DYNAMIC_COLOR, Settings::dynamicColor) { copy(dynamicColor = it) },
@@ -202,7 +202,7 @@ private val MISSING_KEY_DEFAULTS = Settings(
 )
 
 /** 解码出的是盘上的原始值，还没有经过 [normalized]。 */
-internal fun Preferences.toSettings(): Settings =
+fun Preferences.toSettings(): Settings =
     SETTINGS_FIELDS.fold(MISSING_KEY_DEFAULTS) { settings, field -> field.read(this, settings) }
 
 /**
@@ -210,7 +210,7 @@ internal fun Preferences.toSettings(): Settings =
  *
  * 给了 [persisted]（盘上现有的那一份）时只写和它不同的字段：整份设置的 JSON 编码很重，没变的字段不用重新编码。
  */
-internal fun MutablePreferences.putSettings(settings: Settings, persisted: Settings? = null) {
+fun MutablePreferences.putSettings(settings: Settings, persisted: Settings? = null) {
     SETTINGS_FIELDS.forEach { field ->
         if (persisted == null || field.changed(persisted, settings)) {
             field.write(this, settings)

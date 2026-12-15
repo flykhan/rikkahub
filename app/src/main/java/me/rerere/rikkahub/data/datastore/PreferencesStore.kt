@@ -97,101 +97,64 @@ class SettingsStore internal constructor(
     constructor(context: Context, scope: AppScope) : this(context.settingsStore, scope)
 
     companion object {
-        // 版本号
-        val VERSION = intPreferencesKey("data_version")
-
-        // UI设置
-        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
-        val THEME_ID = stringPreferencesKey("theme_id")
-        val CUSTOM_THEMES = stringPreferencesKey("custom_themes")
-        val DISPLAY_SETTING = stringPreferencesKey("display_setting")
-        val NETWORK_SETTING = stringPreferencesKey("network_setting")
-        val DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
-
-        // 模型选择
-        val FAVORITE_MODELS = stringPreferencesKey("favorite_models")
-        val SELECT_MODEL = stringPreferencesKey("chat_model")
-        val FAST_MODEL = stringPreferencesKey("fast_model")
-        val FAST_MODEL_REASONING_LEVEL = stringPreferencesKey("fast_model_reasoning_level")
-        val MEMORY_MODEL = stringPreferencesKey("memory_model")
-        val MEMORY_MODEL_REASONING_LEVEL = stringPreferencesKey("memory_model_reasoning_level")
-        val TRANSLATE_MODEL = stringPreferencesKey("translate_model")
-        val ENABLE_SUGGESTION = booleanPreferencesKey("enable_suggestion")
-        val IMAGE_GENERATION_MODEL = stringPreferencesKey("image_generation_model")
-        val ENABLE_AUTO_TITLE = booleanPreferencesKey("enable_auto_title")
-        val TITLE_PROMPT = stringPreferencesKey("title_prompt")
-        val TRANSLATION_PROMPT = stringPreferencesKey("translation_prompt")
-        val TRANSLATE_THINKING_BUDGET = intPreferencesKey("translate_thinking_budget")
-        val TRANSLATE_TARGET_LANGUAGE = stringPreferencesKey("translate_target_language")
-        val SUGGESTION_PROMPT = stringPreferencesKey("suggestion_prompt")
-        val OCR_MODEL = stringPreferencesKey("ocr_model")
-        val OCR_PROMPT = stringPreferencesKey("ocr_prompt")
-
-        // 自动压缩
-        val ENABLE_AUTO_COMPRESS = booleanPreferencesKey("enable_auto_compress")
-        val AUTO_COMPRESS_THRESHOLD = floatPreferencesKey("auto_compress_threshold")
-
-        // 提供商
-        val PROVIDERS = stringPreferencesKey("providers")
-
-        // 助手
-        val SELECT_ASSISTANT = stringPreferencesKey("select_assistant")
-        val ASSISTANTS = stringPreferencesKey("assistants")
-        val ASSISTANT_TAGS = stringPreferencesKey("assistant_tags")
-
-        // 搜索
-        val SEARCH_SERVICES = stringPreferencesKey("search_services")
-        val SEARCH_COMMON = stringPreferencesKey("search_common")
-        val SEARCH_SELECTED = intPreferencesKey("search_selected")
-
-        // MCP
-        val MCP_SERVERS = stringPreferencesKey("mcp_servers")
-
-        // WebDAV
-        val WEBDAV_CONFIG = stringPreferencesKey("webdav_config")
-
-        // S3
-        val S3_CONFIG = stringPreferencesKey("s3_config")
-        val UPLOAD_S3_CONFIG = stringPreferencesKey("upload_s3_config")
-
-        // 媒体生成
-        val MEDIA_GENERATION_PROVIDERS = stringPreferencesKey("media_generation_providers")
-
-        // TTS
-        val TTS_PROVIDERS = stringPreferencesKey("tts_providers")
-        val SELECTED_TTS_PROVIDER = stringPreferencesKey("selected_tts_provider")
-        val DEFAULT_TTS_PLAYBACK_SPEED = floatPreferencesKey("default_tts_playback_speed")
-
-        // ASR
-        val ASR_PROVIDERS = stringPreferencesKey("asr_providers")
-        val SELECTED_ASR_PROVIDER = stringPreferencesKey("selected_asr_provider")
-
-        // Web Server
-        val WEB_SERVER_ENABLED = booleanPreferencesKey("web_server_enabled")
-        val WEB_SERVER_PORT = intPreferencesKey("web_server_port")
-        val WEB_SERVER_JWT_ENABLED = booleanPreferencesKey("web_server_jwt_enabled")
-        val WEB_SERVER_ACCESS_PASSWORD = stringPreferencesKey("web_server_access_password")
-        val WEB_SERVER_LOCALHOST_ONLY = booleanPreferencesKey("web_server_localhost_only")
-
-        // 提示词注入
-        val MODE_INJECTIONS = stringPreferencesKey("mode_injections")
-        val LOREBOOKS = stringPreferencesKey("lorebooks")
-        val QUICK_MESSAGES = stringPreferencesKey("quick_messages")
-
-        // 备份提醒
-        val BACKUP_REMINDER_CONFIG = stringPreferencesKey("backup_reminder_config")
-
-        // 统计
-        val LAUNCH_COUNT = intPreferencesKey("launch_count")
-
-        // 赞助提醒
-        val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
-
-        // 工作区全局环境变量
-        val WORKSPACE_ENV_VARS = stringPreferencesKey("workspace_env_vars")
-        val WORKSPACE_ENV_PRIVACY_MODE = booleanPreferencesKey("workspace_env_privacy_mode")
-        val BACKUP_PASSWORD = stringPreferencesKey("backup_password")
-        val SUBAGENT = stringPreferencesKey("subagent")
+        val VERSION = SettingsKeys.VERSION
+        val DYNAMIC_COLOR = SettingsKeys.DYNAMIC_COLOR
+        val THEME_ID = SettingsKeys.THEME_ID
+        val CUSTOM_THEMES = SettingsKeys.CUSTOM_THEMES
+        val DISPLAY_SETTING = SettingsKeys.DISPLAY_SETTING
+        val NETWORK_SETTING = SettingsKeys.NETWORK_SETTING
+        val DEVELOPER_MODE = SettingsKeys.DEVELOPER_MODE
+        val FAVORITE_MODELS = SettingsKeys.FAVORITE_MODELS
+        val SELECT_MODEL = SettingsKeys.SELECT_MODEL
+        val FAST_MODEL = SettingsKeys.FAST_MODEL
+        val FAST_MODEL_REASONING_LEVEL = SettingsKeys.FAST_MODEL_REASONING_LEVEL
+        val MEMORY_MODEL = SettingsKeys.MEMORY_MODEL
+        val MEMORY_MODEL_REASONING_LEVEL = SettingsKeys.MEMORY_MODEL_REASONING_LEVEL
+        val TRANSLATE_MODEL = SettingsKeys.TRANSLATE_MODEL
+        val ENABLE_SUGGESTION = SettingsKeys.ENABLE_SUGGESTION
+        val IMAGE_GENERATION_MODEL = SettingsKeys.IMAGE_GENERATION_MODEL
+        val ENABLE_AUTO_TITLE = SettingsKeys.ENABLE_AUTO_TITLE
+        val TITLE_PROMPT = SettingsKeys.TITLE_PROMPT
+        val TRANSLATION_PROMPT = SettingsKeys.TRANSLATION_PROMPT
+        val TRANSLATE_THINKING_BUDGET = SettingsKeys.TRANSLATE_THINKING_BUDGET
+        val TRANSLATE_TARGET_LANGUAGE = SettingsKeys.TRANSLATE_TARGET_LANGUAGE
+        val SUGGESTION_PROMPT = SettingsKeys.SUGGESTION_PROMPT
+        val OCR_MODEL = SettingsKeys.OCR_MODEL
+        val OCR_PROMPT = SettingsKeys.OCR_PROMPT
+        val ENABLE_AUTO_COMPRESS = SettingsKeys.ENABLE_AUTO_COMPRESS
+        val AUTO_COMPRESS_THRESHOLD = SettingsKeys.AUTO_COMPRESS_THRESHOLD
+        val PROVIDERS = SettingsKeys.PROVIDERS
+        val SELECT_ASSISTANT = SettingsKeys.SELECT_ASSISTANT
+        val ASSISTANTS = SettingsKeys.ASSISTANTS
+        val ASSISTANT_TAGS = SettingsKeys.ASSISTANT_TAGS
+        val SEARCH_SERVICES = SettingsKeys.SEARCH_SERVICES
+        val SEARCH_COMMON = SettingsKeys.SEARCH_COMMON
+        val SEARCH_SELECTED = SettingsKeys.SEARCH_SELECTED
+        val MCP_SERVERS = SettingsKeys.MCP_SERVERS
+        val WEBDAV_CONFIG = SettingsKeys.WEBDAV_CONFIG
+        val S3_CONFIG = SettingsKeys.S3_CONFIG
+        val UPLOAD_S3_CONFIG = SettingsKeys.UPLOAD_S3_CONFIG
+        val MEDIA_GENERATION_PROVIDERS = SettingsKeys.MEDIA_GENERATION_PROVIDERS
+        val TTS_PROVIDERS = SettingsKeys.TTS_PROVIDERS
+        val SELECTED_TTS_PROVIDER = SettingsKeys.SELECTED_TTS_PROVIDER
+        val DEFAULT_TTS_PLAYBACK_SPEED = SettingsKeys.DEFAULT_TTS_PLAYBACK_SPEED
+        val ASR_PROVIDERS = SettingsKeys.ASR_PROVIDERS
+        val SELECTED_ASR_PROVIDER = SettingsKeys.SELECTED_ASR_PROVIDER
+        val WEB_SERVER_ENABLED = SettingsKeys.WEB_SERVER_ENABLED
+        val WEB_SERVER_PORT = SettingsKeys.WEB_SERVER_PORT
+        val WEB_SERVER_JWT_ENABLED = SettingsKeys.WEB_SERVER_JWT_ENABLED
+        val WEB_SERVER_ACCESS_PASSWORD = SettingsKeys.WEB_SERVER_ACCESS_PASSWORD
+        val WEB_SERVER_LOCALHOST_ONLY = SettingsKeys.WEB_SERVER_LOCALHOST_ONLY
+        val MODE_INJECTIONS = SettingsKeys.MODE_INJECTIONS
+        val LOREBOOKS = SettingsKeys.LOREBOOKS
+        val QUICK_MESSAGES = SettingsKeys.QUICK_MESSAGES
+        val BACKUP_REMINDER_CONFIG = SettingsKeys.BACKUP_REMINDER_CONFIG
+        val LAUNCH_COUNT = SettingsKeys.LAUNCH_COUNT
+        val SPONSOR_ALERT_DISMISSED_AT = SettingsKeys.SPONSOR_ALERT_DISMISSED_AT
+        val WORKSPACE_ENV_VARS = SettingsKeys.WORKSPACE_ENV_VARS
+        val WORKSPACE_ENV_PRIVACY_MODE = SettingsKeys.WORKSPACE_ENV_PRIVACY_MODE
+        val BACKUP_PASSWORD = SettingsKeys.BACKUP_PASSWORD
+        val SUBAGENT = SettingsKeys.SUBAGENT
 
         // Uses the same DataStore singleton without starting settings flows or requiring Koin.
         internal suspend fun restoreBeforeInitialization(context: Context, settings: Settings, launchCount: Int) {

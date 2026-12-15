@@ -11,24 +11,24 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.SettingsKeys
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.utils.jsonPrimitiveOrNull
 
 class PreferenceStoreV5Migration : DataMigration<Preferences> {
     override suspend fun shouldMigrate(currentData: Preferences): Boolean {
-        val version = currentData[SettingsStore.VERSION]
+        val version = currentData[SettingsKeys.VERSION]
         return version == null || version < 5
     }
 
     override suspend fun migrate(currentData: Preferences): Preferences {
         val prefs = currentData.toMutablePreferences()
 
-        prefs[SettingsStore.PROVIDERS]?.let { json ->
-            prefs[SettingsStore.PROVIDERS] = migrateProvidersQuotaQuery(json)
+        prefs[SettingsKeys.PROVIDERS]?.let { json ->
+            prefs[SettingsKeys.PROVIDERS] = migrateProvidersQuotaQuery(json)
         }
 
-        prefs[SettingsStore.VERSION] = 5
+        prefs[SettingsKeys.VERSION] = 5
         return prefs.toPreferences()
     }
 
@@ -36,7 +36,7 @@ class PreferenceStoreV5Migration : DataMigration<Preferences> {
 }
 
 /** 对提供商列表应用 [migrateProviderQuotaQuery] */
-internal fun migrateProvidersQuotaQuery(providersJson: String): String {
+fun migrateProvidersQuotaQuery(providersJson: String): String {
     return runCatching {
         val root = JsonInstant.parseToJsonElement(providersJson) as? JsonArray
             ?: return@runCatching providersJson
@@ -51,7 +51,7 @@ internal fun migrateProvidersQuotaQuery(providersJson: String): String {
  * 这里转成等价的模板。Google、Claude 上的旧配置界面上从没开放过，直接丢掉。
  * 模型级覆盖里嵌套的提供商配置一并处理。
  */
-internal fun migrateProviderQuotaQuery(provider: JsonElement): JsonElement {
+fun migrateProviderQuotaQuery(provider: JsonElement): JsonElement {
     val obj = provider as? JsonObject ?: return provider
     val migrated = obj.toMutableMap()
     val balanceOption = migrated.remove(LEGACY_KEY) as? JsonObject

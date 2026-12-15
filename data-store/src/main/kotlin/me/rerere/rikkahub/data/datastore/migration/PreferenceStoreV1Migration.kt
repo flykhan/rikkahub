@@ -7,12 +7,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.SettingsKeys
 import me.rerere.rikkahub.utils.JsonInstant
 
 class PreferenceStoreV1Migration : DataMigration<Preferences> {
     override suspend fun shouldMigrate(currentData: Preferences): Boolean {
-        val version = currentData[SettingsStore.VERSION]
+        val version = currentData[SettingsKeys.VERSION]
         return version == null || version < 1
     }
 
@@ -20,10 +20,10 @@ class PreferenceStoreV1Migration : DataMigration<Preferences> {
         val prefs = currentData.toMutablePreferences()
 
         // 清理老的没有设置@SerialName的字段
-        prefs[SettingsStore.MCP_SERVERS] = migrateMcpServersJson(prefs[SettingsStore.MCP_SERVERS] ?: "[]")
+        prefs[SettingsKeys.MCP_SERVERS] = migrateMcpServersJson(prefs[SettingsKeys.MCP_SERVERS] ?: "[]")
 
         // 更新版本
-        prefs[SettingsStore.VERSION] = 1
+        prefs[SettingsKeys.VERSION] = 1
 
         return prefs.toPreferences()
     }
@@ -31,7 +31,7 @@ class PreferenceStoreV1Migration : DataMigration<Preferences> {
     override suspend fun cleanUp() {}
 }
 
-internal fun migrateMcpServersJson(json: String): String {
+fun migrateMcpServersJson(json: String): String {
     val element = JsonInstant.parseToJsonElement(json).jsonArray.map { element ->
         val jsonObj = element.jsonObject.toMutableMap()
         val type = jsonObj["type"]?.jsonPrimitive?.content ?: ""

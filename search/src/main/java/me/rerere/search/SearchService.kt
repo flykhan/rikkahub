@@ -102,11 +102,6 @@ interface SearchService<T : SearchServiceOptions> {
 }
 
 @Serializable
-data class SearchCommonOptions(
-    val resultSize: Int = 10
-)
-
-@Serializable
 data class SearchResult(
     val answer: String? = null,
     val items: List<SearchResultItem>,

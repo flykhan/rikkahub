@@ -340,6 +340,7 @@ dependencies {
     implementation(project(":ui"))
     implementation(project(":workspace"))
     implementation(project(":data-model"))
+    implementation(project(":data-store"))
     implementation(project(":db"))
     implementation(project(":terminal"))
     implementation(project(":oauth"))

@@ -7,13 +7,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
-import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.SettingsKeys
 import me.rerere.rikkahub.utils.JsonInstant
 import kotlin.uuid.Uuid
 
 class PreferenceStoreV3Migration : DataMigration<Preferences> {
     override suspend fun shouldMigrate(currentData: Preferences): Boolean {
-        val version = currentData[SettingsStore.VERSION]
+        val version = currentData[SettingsKeys.VERSION]
         return version == null || version < 3
     }
 
@@ -21,12 +21,12 @@ class PreferenceStoreV3Migration : DataMigration<Preferences> {
         val prefs = currentData.toMutablePreferences()
 
         val (migratedAssistants, extractedQuickMessages) =
-            migrateAssistantsQuickMessages(prefs[SettingsStore.ASSISTANTS] ?: "[]")
+            migrateAssistantsQuickMessages(prefs[SettingsKeys.ASSISTANTS] ?: "[]")
 
-        prefs[SettingsStore.ASSISTANTS] = migratedAssistants
+        prefs[SettingsKeys.ASSISTANTS] = migratedAssistants
 
         // 合并已有的全局快捷消息（防止重复）
-        val existingQuickMessages = prefs[SettingsStore.QUICK_MESSAGES]?.let { json ->
+        val existingQuickMessages = prefs[SettingsKeys.QUICK_MESSAGES]?.let { json ->
             runCatching<JsonArray> {
                 JsonInstant.parseToJsonElement(json).jsonArray
             }.getOrElse { JsonArray(emptyList()) }
@@ -43,8 +43,8 @@ class PreferenceStoreV3Migration : DataMigration<Preferences> {
             }
         )
 
-        prefs[SettingsStore.QUICK_MESSAGES] = JsonInstant.encodeToString(merged)
-        prefs[SettingsStore.VERSION] = 3
+        prefs[SettingsKeys.QUICK_MESSAGES] = JsonInstant.encodeToString(merged)
+        prefs[SettingsKeys.VERSION] = 3
 
         return prefs.toPreferences()
     }
@@ -57,7 +57,7 @@ class PreferenceStoreV3Migration : DataMigration<Preferences> {
  * 为每条消息生成新 UUID，将其替换为 quickMessageIds（仅 ID 列表），
  * 并返回补充了 id 的全局消息列表。
  */
-internal fun migrateAssistantsQuickMessages(
+fun migrateAssistantsQuickMessages(
     assistantsJson: String
 ): Pair<String, JsonArray> {
     return runCatching {

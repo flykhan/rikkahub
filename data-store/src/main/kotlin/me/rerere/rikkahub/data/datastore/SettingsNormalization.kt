@@ -1,11 +1,11 @@
 package me.rerere.rikkahub.data.datastore
 
 /** 读盘后和每次修改后都要过一遍，保证内存里的设置始终是规整的。 */
-internal fun Settings.normalized(): Settings =
+fun Settings.normalized(): Settings =
     withBuiltInDefaults().withoutInvalidReferences().withValuesInRange()
 
 // 补齐缺失的内置提供商/助手/TTS；内置提供商的 builtIn 标记始终以代码里的为准
-internal fun Settings.withBuiltInDefaults(): Settings {
+fun Settings.withBuiltInDefaults(): Settings {
     var providers = this.providers.ifEmpty { DEFAULT_PROVIDERS }.toMutableList()
     DEFAULT_PROVIDERS.forEach { defaultProvider ->
         if (providers.none { it.id == defaultProvider.id }) {
@@ -32,7 +32,7 @@ internal fun Settings.withBuiltInDefaults(): Settings {
 }
 
 // 去重并清理无效引用
-internal fun Settings.withoutInvalidReferences(): Settings {
+fun Settings.withoutInvalidReferences(): Settings {
     val settings = this
     val validMcpServerIds = settings.mcpServers.map { it.id }.toSet()
     val validModeInjectionIds = settings.modeInjections.map { it.id }.toSet()

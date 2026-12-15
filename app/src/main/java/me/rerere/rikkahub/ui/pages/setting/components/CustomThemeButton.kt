@@ -30,6 +30,7 @@ import androidx.compose.ui.util.fastForEach
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Tick01
 import me.rerere.rikkahub.ui.theme.CustomTheme
+import me.rerere.rikkahub.ui.theme.generateColorScheme
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
 @Composable
