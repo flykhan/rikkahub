@@ -1,33 +1,16 @@
 package me.rerere.rikkahub.data.model
 
-import kotlinx.serialization.Serializable
-import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import kotlin.uuid.Uuid
 
 /**
- * 会话开始后固定在会话上的配置。
- *
- * 新会话没有这份配置，聊天页里的切换直接改助手；会话落库时从助手拍一份快照，
- * 之后的切换只影响当前会话，别处的改动不会打乱它的上下文和缓存。
- * 模式注入和 Lorebook 同样随会话固定，沿用 [Conversation.modeInjectionIds] 与 [Conversation.lorebookIds]。
+ * 会话配置的读写都围绕 Settings —— 所以这些函数住在这里，而 [ConversationConfig] 那个纯数据类
+ * 住在 :data-model（桌面端也要序列化它，但用不着整个 Settings）。
  */
-@Serializable
-data class ConversationConfig(
-    val chatModelId: Uuid? = null,
-    val reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
-    val enableWebSearch: Boolean = false,
-    val builtInSearch: Boolean = false, // 模型内置搜索，覆盖模型自身的开关
-    val mcpServers: Set<Uuid> = emptySet(),
-    val workspaceId: Uuid? = null,
-    val enabledSkills: Set<String> = emptySet(),
-)
-
 // 内置搜索是模型的开关，不在助手上，由调用方另行填入
 private fun Assistant.toConversationConfig() = ConversationConfig(
     chatModelId = chatModelId,

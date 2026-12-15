@@ -1,7 +1,5 @@
 package me.rerere.rikkahub.data.model
 
-import android.net.Uri
-import androidx.core.net.toUri
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import me.rerere.ai.core.MessageRole
@@ -10,8 +8,6 @@ import me.rerere.ai.ui.ModelSnapshot
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.util.InstantSerializer
-import me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANT_ID
-import me.rerere.rikkahub.data.datastore.Settings
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -39,12 +35,6 @@ data class Conversation(
     @Transient
     val newConversation: Boolean = false
 ) {
-    val files: List<Uri>
-        get() = messageNodes
-            .flatMap { node -> node.messages.flatMap { it.parts } }
-            .localFileUrls()
-            .map { it.toUri() }
-
     /**
      *  当前选中的 message
      */
@@ -139,7 +129,7 @@ fun Conversation.lastContextTokens(): Int? {
 }
 
 /** 在 [afterNodeId] 节点之后插入压缩检查点；该节点已不存在时返回 null。 */
-internal fun Conversation.insertContextCheckpoint(afterNodeId: Uuid, summary: String): Conversation? {
+fun Conversation.insertContextCheckpoint(afterNodeId: Uuid, summary: String): Conversation? {
     val index = messageNodes.indexOfFirst { it.id == afterNodeId }
     if (index == -1) return null
     val checkpoint = UIMessage.user(summary).copy(isContextCheckpoint = true).toMessageNode()
@@ -150,18 +140,18 @@ internal fun Conversation.insertContextCheckpoint(afterNodeId: Uuid, summary: St
 }
 
 /** 有工具调用在等待用户审批：这一轮还没结束，排队的消息要等审批完成后再发 */
-internal val Conversation.isAwaitingToolApproval: Boolean
+val Conversation.isAwaitingToolApproval: Boolean
     get() = currentMessages.any { message -> message.getTools().any { it.isPending } }
 
 /** 等待用户审批的工具调用，和 [isAwaitingToolApproval] 的判断一致 */
-internal val Conversation.pendingToolCalls: List<UIMessagePart.Tool>
+val Conversation.pendingToolCalls: List<UIMessagePart.Tool>
     get() = currentMessages.flatMap { message -> message.getTools().filter { it.isPending } }
 
 /**
  * 去掉还有未执行、又没法继续执行的工具调用的消息（比如还在等待审批），这样的消息发给模型会被拒绝。
  * 已经批准、拒绝或回答过的工具调用之后会继续执行，保留。只处理下标小于 [untilNode] 的节点。
  */
-internal fun Conversation.withoutUnresumableToolCalls(untilNode: Int = messageNodes.size): Conversation {
+fun Conversation.withoutUnresumableToolCalls(untilNode: Int = messageNodes.size): Conversation {
     val nodes = messageNodes.mapIndexedNotNull { index, node ->
         if (index >= untilNode) return@mapIndexedNotNull node
         val unexecuted = node.currentMessage.getTools().filter { !it.isExecuted }
@@ -180,29 +170,8 @@ fun UIMessage.toMessageNode(): MessageNode {
     )
 }
 
-/**
- * 给还没有模型快照的消息补上快照，没有可补的消息时原样返回。
- *
- * 在保存会话时调用：新生成的消息由此带上快照，引入快照之前的旧消息也在会话下次保存时补齐。
- * 模型已经被删除的旧消息无从补起，保持原样。
- */
-fun Conversation.fillModelSnapshots(settings: Settings): Conversation {
-    val models = settings.providers.flatMap { it.models }.associateBy { it.id }
-    val nodes = messageNodes.map { node ->
-        val messages = node.messages.map { it.fillModelSnapshot(models) }
-        if (messages == node.messages) node else node.copy(messages = messages)
-    }
-    return if (nodes == messageNodes) this else copy(messageNodes = nodes)
-}
-
-private fun UIMessage.fillModelSnapshot(models: Map<Uuid, Model>): UIMessage {
-    if (modelSnapshot != null) return this
-    val model = modelId?.let(models::get) ?: return this
-    return copy(modelSnapshot = ModelSnapshot(modelId = model.modelId, displayName = model.displayName))
-}
-
 /** 本地附件引用，包含工具结果中的嵌套附件。 */
-internal fun List<UIMessagePart>.localFileUrls(): Set<String> = buildSet {
+fun List<UIMessagePart>.localFileUrls(): Set<String> = buildSet {
     this@localFileUrls.forEach { part ->
         val url = when (part) {
             is UIMessagePart.Image -> part.url
@@ -221,7 +190,7 @@ internal fun List<UIMessagePart>.localFileUrls(): Set<String> = buildSet {
 }
 
 /** 替换本地附件的地址，覆盖范围与 [localFileUrls] 一致，包含工具结果中的嵌套附件。 */
-internal fun UIMessagePart.mapLocalFileUrls(transform: (String) -> String): UIMessagePart {
+fun UIMessagePart.mapLocalFileUrls(transform: (String) -> String): UIMessagePart {
     fun String.mapped() = if (startsWith("file://")) transform(this) else this
     return when (this) {
         is UIMessagePart.Image -> copy(url = url.mapped())
