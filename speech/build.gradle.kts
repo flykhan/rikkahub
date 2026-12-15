@@ -21,6 +21,7 @@ android {
 }
 
 dependencies {
+    api(project(":provider-settings"))
     implementation(project(":common"))
 
     implementation(libs.androidx.core.ktx)
