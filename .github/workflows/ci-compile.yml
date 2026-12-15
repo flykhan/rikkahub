@@ -54,3 +54,8 @@ jobs:
 
       - name: Unit tests
         run: ./gradlew :app:testGithubDebugUnitTest --stacktrace
+
+      # 共享领域层（纯 JVM 模块）：安卓和桌面都消费同一个 jar，
+      # 这里跑的就是桌面端将来会跑的那批用例（SSH 后端、归档、rootfs 路径）。
+      - name: Shared JVM module tests
+        run: ./gradlew :workspace-core:test --stacktrace
