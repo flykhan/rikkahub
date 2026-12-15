@@ -1,0 +1,62 @@
+name: JVM Probe
+
+# 探针工作流：把 workspace 领域层（含 RikkaHub+ 自研的 WorkspaceArchive）
+# 与三个零 Android 依赖的特性文件编到 JVM 上，并跑 workspace 自带单测。
+# 目的：验证「Kotlin 能不能在桌面跑」——不改动 Android 构建，不产任何发布物。
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'probe/**'
+
+jobs:
+  jvm-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'jetbrains'
+          java-version: '21'
+
+      - name: 校验探针副本与真实源码逐字节一致
+        run: |
+          set -e
+          for f in \
+            me/rerere/rikkahub/data/ai/tools/WorkspaceEnvRedactor.kt \
+            me/rerere/rikkahub/data/model/WorkspaceEnvVar.kt \
+            me/rerere/rikkahub/data/sync/BackupCipher.kt ; do
+            diff -q "probe-jvm/src/main/kotlin/$f" "app/src/main/java/$f" \
+              || { echo "::error::探针副本已与源码漂移: $f"; exit 1; }
+          done
+          diff -q "probe-jvm/src/test/kotlin/me/rerere/rikkahub/data/ai/tools/WorkspaceEnvRedactorTest.kt" \
+                  "app/src/test/java/me/rerere/rikkahub/data/ai/tools/WorkspaceEnvRedactorTest.kt" \
+            || { echo "::error::探针测试副本已与源码漂移"; exit 1; }
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-probe-${{ hashFiles('probe-jvm/**/*.gradle*', 'gradle/libs.versions.toml') }}
+
+      - name: 编译到 JVM
+        working-directory: probe-jvm
+        run: |
+          chmod +x ../gradlew
+          ../gradlew --no-daemon compileKotlin --stacktrace
+
+      - name: 跑单测
+        working-directory: probe-jvm
+        run: ../gradlew --no-daemon test --stacktrace
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jvm-probe-test-report
+          path: probe-jvm/build/reports/tests/
+          if-no-files-found: ignore
