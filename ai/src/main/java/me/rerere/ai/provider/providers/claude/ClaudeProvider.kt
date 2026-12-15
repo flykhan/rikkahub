@@ -717,7 +717,10 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         return buildList {
             val rawCall = metadata?.call.takeIf { protocol == ServerToolProtocol.ANTHROPIC_MESSAGES }
             add(rawCall?.let {
-                if (input == null) it else JsonObject(it + mapOf("input" to input))
+                // input 现在住在另一个模块（:ai-core）里，跨模块的 val 属性不再享受智能转换，
+                // 先取到局部变量，语义与之前一致
+                val inputElement = input
+                if (inputElement == null) it else JsonObject(it + mapOf("input" to inputElement))
             } ?: buildJsonObject {
                 put("type", "server_tool_use")
                 put("id", toolCallId)

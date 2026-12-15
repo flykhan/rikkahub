@@ -36,6 +36,8 @@ android {
 
 dependencies {
     implementation(project(":common"))
+    // 消息模型 / provider 契约住在纯 JVM 的 :ai-core 里，桌面端复用同一份字节码
+    api(project(":ai-core"))
 
     // Compose
     implementation(libs.androidx.core.ktx)
