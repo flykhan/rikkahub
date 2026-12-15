@@ -32,4 +32,5 @@ dependencies {
     // Preferences 是 DataStore 的数据形状，core 有 JVM 变体；只有"存到哪"才绑 Context
     api(libs.androidx.datastore.preferences.core)
     testImplementation(libs.junit)
+    testImplementation(kotlin("test"))
 }

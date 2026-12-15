@@ -64,3 +64,6 @@ jobs:
       # 校验 user_version 和 room_master_table 的 identity_hash 都与安卓一致。
       - name: Desktop database tests
         run: ./gradlew :db:jvmTest --stacktrace
+
+      - name: Shared settings layer tests
+        run: ./gradlew :data-store:test --stacktrace
