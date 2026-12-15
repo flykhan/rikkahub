@@ -30,5 +30,8 @@ dependencies {
     api(project(":ai-core"))
     api(project(":workspace-core"))
     api(libs.kotlinx.serialization.json)
+    api(libs.kotlinx.datetime)
+    // Assistant/Subagent 的模型选择用到 ProviderSetting，McpConfig 用到 okhttp 的 HttpUrl 校验
+    api(libs.okhttp)
     testImplementation(libs.junit)
 }
