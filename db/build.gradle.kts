@@ -40,8 +40,16 @@ kotlin {
             implementation(libs.androidx.room.ktx)
         }
 
+        jvmMain.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
+        }
+
         commonTest.dependencies {
-            implementation(libs.junit)
+            implementation(kotlin("test"))
+        }
+
+        jvmTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

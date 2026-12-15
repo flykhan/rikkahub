@@ -59,3 +59,8 @@ jobs:
       # 这里跑的就是桌面端将来会跑的那批用例（SSH 后端、归档、rootfs 路径）。
       - name: Shared JVM module tests
         run: ./gradlew :workspace-core:test --stacktrace
+
+      # 桌面端开库：用 sqlite-bundled 驱动在 JVM 上真开一个 v34 库，
+      # 校验 user_version 和 room_master_table 的 identity_hash 都与安卓一致。
+      - name: Desktop database tests
+        run: ./gradlew :db:jvmTest --stacktrace

@@ -1,8 +1,10 @@
 package me.rerere.rikkahub.data.db
 
 import androidx.room.AutoMigration
+import androidx.room.ConstructedBy
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.RoomDatabaseConstructor
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import me.rerere.ai.core.TokenUsage
@@ -38,6 +40,7 @@ import me.rerere.rikkahub.data.db.migrations.Migration_28_29
 import me.rerere.rikkahub.data.db.migrations.Migration_8_9
 import me.rerere.rikkahub.utils.JsonInstant
 
+@ConstructedBy(AppDatabaseConstructor::class)
 @Database(
     entities = [
         ConversationEntity::class,
@@ -121,4 +124,14 @@ object TokenUsageConverter {
     fun toTokenUsage(usage: String): TokenUsage? {
         return JsonInstant.decodeFromString(usage)
     }
+}
+
+/**
+ * Room 为每个 target 生成的实现的入口。
+ *
+ * KMP 里 `Room.databaseBuilder<T>(name)` 不能靠反射挑实现（JVM 上也没有 context），
+ * 只能靠这个 expect/actual 拿到构造器；actual 由各 target 的 KSP 生成。
+ */
+expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
+    override fun initialize(): AppDatabase
 }
