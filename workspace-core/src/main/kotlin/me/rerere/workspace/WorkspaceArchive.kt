@@ -36,7 +36,12 @@ object WorkspaceArchive {
      *
      * 用 rootfs 自带的 GNU tar，不引入额外的打包依赖。
      */
-    fun exportCommand(mode: WorkspaceArchiveMode): String {
+    fun exportCommand(
+        mode: WorkspaceArchiveMode,
+        rootPath: String = "/",
+        /** 目标环境里实际存在的顶目录；桌面工作区没有 home/opt 之类，混进去 tar 会以退出码 2 收场 */
+        presentSources: Set<String>? = null,
+    ): String {
         val excludes = buildList {
             add("workspace/$DIR_NAME")
             // 机器级文件：换机后由 RootfsPatcher 重新生成
@@ -59,12 +64,16 @@ object WorkspaceArchive {
         val sources = if (mode == WorkspaceArchiveMode.MINIMAL) {
             "workspace"
         } else {
-            "etc root home usr/local opt workspace"
+            listOf("etc", "root", "home", "usr/local", "opt", "workspace")
+                .filter { presentSources == null || it in presentSources }
+                .joinToString(" ")
         }
+        // 安卓的 rootfs 根是 `/`；桌面上「根」是用户选的工作区目录，所以根路径要能换
+        val root = rootPath.trimEnd('/')
         return buildString {
-            append("mkdir -p /workspace/$DIR_NAME && ")
-            append("rm -f /workspace/$DIR_NAME/$FILE_NAME && ")
-            append("tar czf /workspace/$DIR_NAME/$FILE_NAME $excludeArgs -C / $sources")
+            append("mkdir -p $root/workspace/$DIR_NAME && ")
+            append("rm -f $root/workspace/$DIR_NAME/$FILE_NAME && ")
+            append("tar czf $root/workspace/$DIR_NAME/$FILE_NAME $excludeArgs -C $root $sources")
         }
     }
 
@@ -72,11 +81,14 @@ object WorkspaceArchive {
      * 导入命令：先用 tar tzf 过一遍保证压缩包完整，再解到根目录。
      * 归档里是 `etc/...`、`root/...`、`workspace/...`，`-C /` 一次还原。
      */
-    fun importCommand(): String = buildString {
-        append("set -e && ")
-        append("tar tzf /workspace/$DIR_NAME/$IMPORT_FILE > /dev/null && ")
-        append("tar xzf /workspace/$DIR_NAME/$IMPORT_FILE -C / && ")
-        append("rm -f /workspace/$DIR_NAME/$IMPORT_FILE")
+    fun importCommand(rootPath: String = "/"): String {
+        val root = rootPath.trimEnd('/')
+        return buildString {
+            append("set -e && ")
+            append("tar tzf $root/workspace/$DIR_NAME/$IMPORT_FILE > /dev/null && ")
+            append("tar xzf $root/workspace/$DIR_NAME/$IMPORT_FILE -C $root && ")
+            append("rm -f $root/workspace/$DIR_NAME/$IMPORT_FILE")
+        }
     }
 }
 
