@@ -1,15 +1,10 @@
 package me.rerere.ai.util
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
-import android.util.Base64
-import android.util.Base64OutputStream
-import androidx.core.net.toUri
 import me.rerere.ai.ui.UIMessagePart
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URI
+import java.util.Base64
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -25,7 +20,7 @@ data class EncodedImage(
     val mimeType: String
 )
 
-internal enum class ExifTransformType {
+enum class ExifTransformType {
     NONE,
     FLIP_HORIZONTAL,
     ROTATE_180,
@@ -36,26 +31,38 @@ internal enum class ExifTransformType {
     ROTATE_270,
 }
 
-internal fun mapExifOrientationToTransform(orientation: Int): ExifTransformType = when (orientation) {
-    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> ExifTransformType.FLIP_HORIZONTAL
-    ExifInterface.ORIENTATION_ROTATE_180 -> ExifTransformType.ROTATE_180
-    ExifInterface.ORIENTATION_FLIP_VERTICAL -> ExifTransformType.FLIP_VERTICAL
-    ExifInterface.ORIENTATION_TRANSPOSE -> ExifTransformType.TRANSPOSE
-    ExifInterface.ORIENTATION_ROTATE_90 -> ExifTransformType.ROTATE_90
-    ExifInterface.ORIENTATION_TRANSVERSE -> ExifTransformType.TRANSVERSE
-    ExifInterface.ORIENTATION_ROTATE_270 -> ExifTransformType.ROTATE_270
-    ExifInterface.ORIENTATION_NORMAL,
-    ExifInterface.ORIENTATION_UNDEFINED
-    -> ExifTransformType.NONE
-
+// ExifInterface 的 orientation 取值是固定的 1..8（ANDROID 与桌面共用同一套 EXIF 规范）。
+// 这里写字面量而不是引 android.media.ExifInterface，是为了让 :ai 保持纯 JVM。
+fun mapExifOrientationToTransform(orientation: Int): ExifTransformType = when (orientation) {
+    2 -> ExifTransformType.FLIP_HORIZONTAL
+    3 -> ExifTransformType.ROTATE_180
+    4 -> ExifTransformType.FLIP_VERTICAL
+    5 -> ExifTransformType.TRANSPOSE
+    6 -> ExifTransformType.ROTATE_90
+    7 -> ExifTransformType.TRANSVERSE
+    8 -> ExifTransformType.ROTATE_270
     else -> ExifTransformType.NONE
 }
+
+/**
+ * 把图片压成 JPEG 的平台钩子。
+ *
+ * `:ai` 是纯 JVM 模块，安卓的 Bitmap 解码和桌面的 ImageIO 都在各自平台实现；
+ * 没装实现时（例如单元测试、或者桌面暂时不想压图）直接按原文件编码，不发愁。
+ */
+interface ImageCompressor {
+    /** @return 压缩后的 JPEG 字节；返回 null 表示放弃压缩、按原始字节发送 */
+    fun compressToJpeg(file: File, maxDimension: Int, maxPixels: Long, quality: Int): ByteArray?
+}
+
+@Volatile
+var imageCompressor: ImageCompressor? = null
 
 fun UIMessagePart.Image.encodeBase64(withPrefix: Boolean = true): Result<EncodedImage> = runCatching {
     when {
         this.url.startsWith("file://") -> {
             val filePath =
-                this.url.toUri().path ?: throw IllegalArgumentException("Invalid file URI: ${this.url}")
+                URI(this.url).path ?: throw IllegalArgumentException("Invalid file URI: ${this.url}")
             val file = File(filePath)
             if (!file.exists()) {
                 throw IllegalArgumentException("File does not exist: ${this.url}")
@@ -86,7 +93,7 @@ fun UIMessagePart.Video.encodeBase64(withPrefix: Boolean = true): Result<String>
     when {
         this.url.startsWith("file://") -> {
             val filePath =
-                this.url.toUri().path ?: throw IllegalArgumentException("Invalid file URI: ${this.url}")
+                URI(this.url).path ?: throw IllegalArgumentException("Invalid file URI: ${this.url}")
             val file = File(filePath)
             if (!file.exists()) {
                 throw IllegalArgumentException("File does not exist: ${this.url}")
@@ -103,7 +110,7 @@ fun UIMessagePart.Audio.encodeBase64(withPrefix: Boolean = true): Result<String>
     when {
         this.url.startsWith("file://") -> {
             val filePath =
-                this.url.toUri().path ?: throw IllegalArgumentException("Invalid file URI: ${this.url}")
+                URI(this.url).path ?: throw IllegalArgumentException("Invalid file URI: ${this.url}")
             val file = File(filePath)
             if (!file.exists()) {
                 throw IllegalArgumentException("File does not exist: ${this.url}")
@@ -119,8 +126,8 @@ fun UIMessagePart.Audio.encodeBase64(withPrefix: Boolean = true): Result<String>
 // 主流提供商收到图片后也会缩到 1~2K，再大只会放大请求体：多张原图一起发时 JSON 可达上百 MB 而 OOM (#2365)。
 // 主要按总像素限制，长截图保持原宽度，文字仍然清晰。
 // 长边仍需低于 OpenAI 等接口的单边 8192px 上限，否则历史里一张超限的图会让整个会话每轮都 400 (#2391)
-internal const val MAX_IMAGE_PIXELS = 4_000_000L
-internal const val MAX_IMAGE_DIMENSION = 8_000
+const val MAX_IMAGE_PIXELS = 4_000_000L
+const val MAX_IMAGE_DIMENSION = 8_000
 
 private fun File.compressAndEncode(
     mimeType: String,
@@ -133,6 +140,9 @@ private fun File.compressAndEncode(
         return Pair(encodeToBase64Streaming(), mimeType)
     }
 
+    val compressor = imageCompressor
+        ?: return Pair(encodeToBase64Streaming(), mimeType)
+
     // 历史图片每轮请求都会重新编码，命中缓存时跳过解码和 JPEG 重编码
     val cacheKey = "$absolutePath|${lastModified()}|${length()}|$maxDimension|$maxPixels|$quality"
     // 缓存文件可能在命中后、读取前被系统清理，读取失败按未命中处理，继续从原图编码
@@ -140,100 +150,19 @@ private fun File.compressAndEncode(
         ?.let { cached -> runCatching { cached.encodeToBase64Streaming() }.getOrNull() }
         ?.let { encoded -> return Pair(encoded, "image/jpeg") }
 
-    val jpegBytes = compressToJpeg(maxDimension = maxDimension, maxPixels = maxPixels, quality = quality)
-    ImageEncodeCache.put(cacheKey, jpegBytes)
-    return Pair(Base64.encodeToString(jpegBytes, Base64.NO_WRAP), "image/jpeg")
-}
-
-private fun File.compressToJpeg(maxDimension: Int, maxPixels: Long, quality: Int): ByteArray {
-    // 读取图片尺寸
-    val options = BitmapFactory.Options().apply {
-        inJustDecodeBounds = true
-    }
-    BitmapFactory.decodeFile(absolutePath, options)
-
-    val target = calculateImageTargetSize(
-        width = options.outWidth,
-        height = options.outHeight,
+    val jpegBytes = compressor.compressToJpeg(
+        file = this,
         maxDimension = maxDimension,
-        maxPixels = maxPixels
-    )
-    // 先用 2 的幂次采样省解码内存，但不采到目标以下，剩下的缩放交给 createScaledBitmap
-    options.inSampleSize = calculateImageInSampleSize(
-        width = options.outWidth,
-        height = options.outHeight,
-        targetWidth = target.width,
-        targetHeight = target.height
-    )
-    options.inJustDecodeBounds = false
-
-    val decoded = BitmapFactory.decodeFile(absolutePath, options)
-        ?: throw IllegalArgumentException("Failed to decode image: $absolutePath")
-    // 采样后尺寸可能和 outWidth/outHeight 的整除结果差一两像素，以实际解码结果为准
-    val bitmap = if (decoded.width > target.width || decoded.height > target.height) {
-        Bitmap.createScaledBitmap(decoded, target.width, target.height, true).also {
-            if (it !== decoded) decoded.recycle()
-        }
-    } else {
-        decoded
-    }
-    val normalizedBitmap = normalizeByExif(bitmap)
-
-    return try {
-        val outputStream = ByteArrayOutputStream()
-        // 强制使用 JPEG 格式，因为很多提供商不支持 webp
-        check(normalizedBitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)) {
-            "Failed to compress image: $absolutePath"
-        }
-        outputStream.toByteArray()
-    } finally {
-        if (normalizedBitmap !== bitmap) {
-            normalizedBitmap.recycle()
-        }
-        bitmap.recycle()
-    }
-}
-
-private fun File.normalizeByExif(bitmap: Bitmap): Bitmap {
-    val orientation = runCatching {
-        ExifInterface(absolutePath).getAttributeInt(
-            ExifInterface.TAG_ORIENTATION,
-            ExifInterface.ORIENTATION_NORMAL
-        )
-    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-    val transform = mapExifOrientationToTransform(orientation)
-    return applyExifTransform(bitmap, transform)
-}
-
-private fun applyExifTransform(bitmap: Bitmap, transform: ExifTransformType): Bitmap {
-    if (transform == ExifTransformType.NONE) return bitmap
-
-    val matrix = Matrix()
-    when (transform) {
-        ExifTransformType.NONE -> return bitmap
-        ExifTransformType.FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
-        ExifTransformType.ROTATE_180 -> matrix.setRotate(180f)
-        ExifTransformType.FLIP_VERTICAL -> matrix.setScale(1f, -1f)
-        ExifTransformType.TRANSPOSE -> {
-            matrix.setRotate(90f)
-            matrix.postScale(-1f, 1f)
-        }
-        ExifTransformType.ROTATE_90 -> matrix.setRotate(90f)
-        ExifTransformType.TRANSVERSE -> {
-            matrix.setRotate(270f)
-            matrix.postScale(-1f, 1f)
-        }
-        ExifTransformType.ROTATE_270 -> matrix.setRotate(270f)
-    }
-
-    return runCatching {
-        Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-    }.getOrElse { bitmap }
+        maxPixels = maxPixels,
+        quality = quality
+    ) ?: return Pair(encodeToBase64Streaming(), mimeType)
+    ImageEncodeCache.put(cacheKey, jpegBytes)
+    return Pair(Base64.getEncoder().withoutPadding().encodeToString(jpegBytes), "image/jpeg")
 }
 
 private fun File.encodeToBase64Streaming(): String {
     val byteArrayOutputStream = ByteArrayOutputStream()
-    Base64OutputStream(byteArrayOutputStream, Base64.NO_WRAP).use { base64Stream ->
+    Base64.getEncoder().withoutPadding().wrap(byteArrayOutputStream).use { base64Stream ->
         inputStream().use { input ->
             input.copyTo(base64Stream, bufferSize = 8 * 1024)
         }
@@ -241,10 +170,10 @@ private fun File.encodeToBase64Streaming(): String {
     return byteArrayOutputStream.toString(Charsets.ISO_8859_1.name())
 }
 
-internal data class ImageSize(val width: Int, val height: Int)
+data class ImageSize(val width: Int, val height: Int)
 
 /** 等比缩放到长边不超过 [maxDimension]、总像素不超过 [maxPixels]，已在限制内时保持原尺寸 */
-internal fun calculateImageTargetSize(
+fun calculateImageTargetSize(
     width: Int,
     height: Int,
     maxDimension: Int,
@@ -264,7 +193,7 @@ internal fun calculateImageTargetSize(
 }
 
 /** 不让采样后的尺寸小于目标尺寸的最大 2 的幂次采样率 */
-internal fun calculateImageInSampleSize(
+fun calculateImageInSampleSize(
     width: Int,
     height: Int,
     targetWidth: Int,

@@ -23,6 +23,7 @@ android {
 dependencies {
     api(project(":provider-settings"))
     implementation(project(":common"))
+    implementation(project(":common-android"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.okhttp)

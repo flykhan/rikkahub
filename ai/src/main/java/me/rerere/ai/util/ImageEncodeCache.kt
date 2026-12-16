@@ -1,6 +1,5 @@
 package me.rerere.ai.util
 
-import android.util.Log
 import java.io.File
 import java.security.MessageDigest
 
@@ -50,7 +49,7 @@ object ImageEncodeCache {
             }
             trim(parent)
         }.onFailure {
-            Log.w(TAG, "Failed to write encoded image cache", it)
+            AiLog.w(TAG, "Failed to write encoded image cache", it)
         }
     }
 

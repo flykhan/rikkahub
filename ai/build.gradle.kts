@@ -1,48 +1,36 @@
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("rikkahub.android.library.compose")
+    // 版本由根工程 / AGP 内置的 Kotlin 插件提供，这里只声明 id
+    id("org.jetbrains.kotlin.jvm")
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "me.rerere.ai"
-
-    buildFeatures {
-        // 请求体日志只在调试构建里打印，靠 BuildConfig.DEBUG 判断
-        buildConfig = true
+/*
+ * AI SDK：provider 实现、agent 循环、请求日志。
+ *
+ * 以前是 Android 库模块，桌面上根本吃不到；现在安卓专有的三小块（Bitmap 压图、cacheDir、Logcat）
+ * 都变成了对外的钩子——ImageCompressor / ProviderManager(cacheDir) / AiLog.sink，
+ * 由 RikkaHubApp 在启动时挂回真实实现。桌面端不挂也能跑，只是按原图发送、日志走 stdout。
+ */
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        optIn.add("kotlin.uuid.ExperimentalUuidApi")
+        optIn.add("kotlin.time.ExperimentalTime")
     }
+}
 
-    defaultConfig {
-//        externalNativeBuild {
-//            cmake {
-//                cppFlags += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
-//                abiFilters += listOf("arm64-v8a", "x86_64")
-//            }
-//        }
-    }
-
-//    externalNativeBuild {
-//        cmake {
-//            path = file("src/main/cpp/CMakeLists.txt")
-//            version = "3.22.1"
-//        }
-//    }
-    tasks.withType<KotlinCompile>().configureEach {
-        compilerOptions.optIn.add("kotlin.uuid.ExperimentalUuidApi")
-        compilerOptions.optIn.add("kotlin.time.ExperimentalTime")
-    }
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 dependencies {
     implementation(project(":common"))
     // 消息模型 / provider 契约住在纯 JVM 的 :ai-core 里，桌面端复用同一份字节码
     api(project(":ai-core"))
-
-    // Compose
-    implementation(libs.androidx.core.ktx)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.material3)
 
     // okhttp
     api(libs.okhttp)
@@ -57,6 +45,4 @@ dependencies {
     // tests
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
 }

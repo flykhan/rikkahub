@@ -1,17 +1,30 @@
-import org.gradle.kotlin.dsl.withType
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("rikkahub.android.library")
+    // 版本由根工程 / AGP 内置的 Kotlin 插件提供，这里只声明 id
+    id("org.jetbrains.kotlin.jvm")
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "me.rerere.common"
-    tasks.withType<KotlinCompile>().configureEach {
-        compilerOptions.optIn.add("kotlin.uuid.ExperimentalUuidApi")
-        compilerOptions.optIn.add("kotlin.time.ExperimentalTime")
+/*
+ * 纯 JVM 的公共层：okhttp 封装、SSE、磁盘缓存、日志环形缓冲。
+ *
+ * 之前是 Android 库模块，只是因为它顺手用 api 漏出了 FloatingX 和 quickjs——
+ * 那两样真正的使用者都在 :app 里。搬走之后这里一行 Android 都不剩，桌面端可以直接吃。
+ * 唯一真需要 Context 的 appTempFolder/getCacheDirectory 去了 :common-android。
+ */
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        optIn.add("kotlin.uuid.ExperimentalUuidApi")
+        optIn.add("kotlin.time.ExperimentalTime")
     }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 dependencies {
@@ -28,18 +41,5 @@ dependencies {
     // apache commons
     api(libs.commons.text)
 
-    // floating
-    // https://github.com/Petterpx/FloatingX
-    api(libs.floatingx.app)
-    api(libs.floatingx.compose)
-    api(libs.floatingx.system)
-
-    implementation(libs.androidx.core.ktx)
-
-    // quickjs
-    api(libs.quickjs)
-
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
 }

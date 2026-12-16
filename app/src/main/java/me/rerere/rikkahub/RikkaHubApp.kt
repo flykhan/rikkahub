@@ -64,6 +64,18 @@ const val MEMORY_DREAM_NOTIFICATION_CHANNEL_ID = "memory_dream"
 class RikkaHubApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // :ai 与 :common 现在是纯 JVM 模块（桌面端吃同一份字节码），平台能力从这里挂回去
+        me.rerere.ai.util.imageCompressor = me.rerere.rikkahub.data.ai.AndroidImageCompressor
+        me.rerere.ai.util.AiLog.sink = { priority, tag, message, throwable ->
+            when (priority) {
+                3 -> Log.d(tag, message)
+                4 -> Log.i(tag, message)
+                5 -> Log.w(tag, message, throwable)
+                6 -> Log.e(tag, message, throwable)
+                else -> Log.v(tag, message, throwable)
+            }
+        }
+        me.rerere.ai.util.AiLog.requestLoggingEnabled = BuildConfig.DEBUG
         // Restore files and settings before eager Koin singletons or workers can access them.
         try {
             val restored = runBlocking(Dispatchers.IO) {

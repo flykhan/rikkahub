@@ -192,6 +192,10 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 
 dependencies {
     implementation(libs.quickjs)
+    // 这三个以前由 :common 用 api 漏出来，:common 改成纯 JVM 后搬到这里
+    implementation(libs.floatingx.app)
+    implementation(libs.floatingx.compose)
+    implementation(libs.floatingx.system)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.process)
@@ -336,6 +340,7 @@ dependencies {
     implementation(project(":speech"))
     implementation(project(":mediagen"))
     implementation(project(":common"))
+    implementation(project(":common-android"))
     implementation(project(":material3"))
     implementation(project(":ui"))
     implementation(project(":workspace"))

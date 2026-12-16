@@ -1,6 +1,6 @@
 package me.rerere.ai.provider
 
-import android.content.Context
+import java.io.File
 import me.rerere.ai.provider.providers.chatgpt.ChatGPTProvider
 import me.rerere.ai.provider.providers.claude.ClaudeProvider
 import me.rerere.ai.provider.providers.google.GoogleProvider
@@ -14,19 +14,22 @@ import okhttp3.OkHttpClient
  */
 class ProviderManager(
     client: OkHttpClient,
-    context: Context,
+    /**
+     * 图片编码缓存和 key 轮询的落盘目录。桌面端不传也能跑，只是每次请求都重新编码图片。
+     */
+    cacheDir: File?,
     accountCredentials: AccountCredentialProvider,
 ) {
     // 存储已注册的Provider实例
     private val providers = mutableMapOf<String, Provider<*>>()
 
     init {
-        ImageEncodeCache.init(context.cacheDir)
+        if (cacheDir != null) ImageEncodeCache.init(cacheDir)
 
         // 注册默认Provider
-        registerProvider("openai", OpenAIProvider(client, context))
-        registerProvider("google", GoogleProvider(client, context))
-        registerProvider("claude", ClaudeProvider(client, context))
+        registerProvider("openai", OpenAIProvider(client, cacheDir))
+        registerProvider("google", GoogleProvider(client, cacheDir))
+        registerProvider("claude", ClaudeProvider(client, cacheDir))
         registerProvider("chatgpt", ChatGPTProvider(client, accountCredentials))
         registerProvider("grok", GrokProvider(client, accountCredentials))
     }

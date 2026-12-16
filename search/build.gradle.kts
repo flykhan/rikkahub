@@ -36,6 +36,7 @@ dependencies {
     api(project(":provider-settings"))
     implementation(project(":ai"))
     implementation(project(":common"))
+    implementation(project(":common-android"))
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
