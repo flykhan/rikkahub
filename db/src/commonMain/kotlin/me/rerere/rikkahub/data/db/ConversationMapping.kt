@@ -1,12 +1,12 @@
 package me.rerere.rikkahub.data.db
 
-import kotlin.uuid.Uuid
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.db.entity.ConversationEntity
 import me.rerere.rikkahub.data.db.entity.MessageNodeEntity
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.utils.JsonInstant
+import kotlin.uuid.Uuid
 
 /**
  * 会话与表的互转。

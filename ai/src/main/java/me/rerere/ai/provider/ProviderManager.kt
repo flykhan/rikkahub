@@ -1,6 +1,5 @@
 package me.rerere.ai.provider
 
-import java.io.File
 import me.rerere.ai.provider.providers.chatgpt.ChatGPTProvider
 import me.rerere.ai.provider.providers.claude.ClaudeProvider
 import me.rerere.ai.provider.providers.google.GoogleProvider
@@ -8,6 +7,7 @@ import me.rerere.ai.provider.providers.grok.GrokProvider
 import me.rerere.ai.provider.providers.openai.OpenAIProvider
 import me.rerere.ai.util.ImageEncodeCache
 import okhttp3.OkHttpClient
+import java.io.File
 
 /**
  * Provider管理器，负责注册和获取Provider实例

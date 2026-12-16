@@ -24,15 +24,18 @@ dependencies {
     implementation(project(":data-store"))
     implementation(project(":data-model"))
     implementation(project(":ai-core"))
+    implementation(project(":ai"))
     implementation(project(":workspace-core"))
 
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
 
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.okhttp)
     implementation(libs.androidx.datastore.preferences.core)
 
     testImplementation(libs.junit)
+    testImplementation(libs.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
 }
 

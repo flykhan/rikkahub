@@ -41,8 +41,7 @@ class AcceptLanguageBuilder private constructor(
         fun withLocales(locales: List<Locale>, options: Options = Options()): AcceptLanguageBuilder {
             return AcceptLanguageBuilder(locales, options)
         }
-
-        }
+    }
 
     /** 生成最终的 Accept-Language 头值（不包含 "Accept-Language:" 前缀）。*/
     fun build(): String {

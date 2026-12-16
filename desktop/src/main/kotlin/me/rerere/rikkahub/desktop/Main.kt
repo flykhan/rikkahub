@@ -21,6 +21,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,11 +38,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
+import me.rerere.ai.agent.AgentEvent
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -50,6 +55,7 @@ import me.rerere.rikkahub.data.db.ConversationStore
 import me.rerere.rikkahub.data.db.toEntity
 import me.rerere.rikkahub.data.db.DesktopDatabase
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.WorkspaceEnvVar
 import me.rerere.workspace.DesktopShellRunner
 import me.rerere.workspace.ShellEnvVar
@@ -159,6 +165,9 @@ class DesktopData private constructor(
         )
     }
 
+    /** 发消息用的 provider 管理器；没有登录态，带账号的提供商会在发送时明确报错。 */
+    private val chat = DesktopChat()
+
     @Volatile
     private var cachedEnvVars: List<ShellEnvVar> = emptyList()
 
@@ -262,6 +271,52 @@ class DesktopData private constructor(
     /** 会话实体列表（UI 与冒烟都用它，一次读全表）。 */
     suspend fun conversationList(): List<me.rerere.rikkahub.data.db.entity.ConversationEntity> =
         withContext(Dispatchers.IO) { conversations.observeAll().first() }
+
+    /**
+     * 发一条消息：先把用户消息落库，再把模型回复的流式事件交给调用方。
+     *
+     * 返回的 flow 收集结束时由调用方决定是收尾（[saveAssistantMessage]）还是取消——
+     * 取消时已收到的内容就在最后一个 `MessageUpdated` 里，和手机端语义一致。
+     */
+    fun sendMessage(
+        conversation: Conversation,
+        settings: Settings,
+        text: String,
+    ): Flow<AgentEvent> = chat.send(conversation, settings, text)
+
+    /** 把用户那句话写成新节点并落库，返回更新后的会话。 */
+    suspend fun appendUserMessage(conversation: Conversation, text: String): Conversation =
+        withContext(Dispatchers.IO) {
+            val updated = conversation.copy(
+                messageNodes = conversation.messageNodes + MessageNode(
+                    messages = listOf(
+                        UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text(text)))
+                    )
+                ),
+                updateAt = java.time.Instant.now(),
+            )
+            conversations.replaceNodes(updated)
+            updated
+        }
+
+    /** 把这一轮助手消息落库（标题跟着第一条用户消息走，和手机端一致）。 */
+    suspend fun saveAssistantMessage(conversation: Conversation, message: UIMessage): Conversation =
+        withContext(Dispatchers.IO) {
+            val updated = conversation.copy(
+                messageNodes = conversation.messageNodes + MessageNode(messages = listOf(message)),
+                updateAt = java.time.Instant.now(),
+                title = conversation.title.ifBlank {
+                    conversation.messageNodes.firstOrNull()
+                        ?.messages?.firstOrNull()
+                        ?.parts?.filterIsInstance<UIMessagePart.Text>()
+                        ?.joinToString("") { it.text }
+                        ?.take(24)
+                        ?: ""
+                },
+            )
+            conversations.replaceNodes(updated)
+            updated
+        }
 
     suspend fun summary(): String {
         val settings = currentSettings()
@@ -611,14 +666,63 @@ private fun ConversationDetailPane(data: DesktopData, modifier: Modifier = Modif
     val selectedId = SelectedConversationId
     var conversation by remember(selectedId) { mutableStateOf<Conversation?>(null) }
     var error by remember(selectedId) { mutableStateOf<String?>(null) }
+    var draft by remember(selectedId) { mutableStateOf("") }
+    var streamingText by remember(selectedId) { mutableStateOf<String?>(null) }
+    var sendError by remember(selectedId) { mutableStateOf<String?>(null) }
+    var job by remember(selectedId) { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberScrollState()
 
     LaunchedEffect(selectedId) {
         conversation = null
         error = null
+        streamingText = null
+        sendError = null
         val id = selectedId ?: return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { data.conversations.load(id) } }
             .onSuccess { conversation = it }
             .onFailure { error = it.message ?: it.toString() }
+    }
+
+    fun send() {
+        val current = conversation ?: return
+        val text = draft.trim()
+        if (text.isEmpty() || job?.isActive == true) return
+        draft = ""
+        sendError = null
+        streamingText = ""
+        job = scope.launch {
+            val base = runCatching { data.appendUserMessage(current, text) }
+                .onFailure { sendError = "写入失败：${it.message}" }
+                .getOrElse { return@launch }
+            conversation = base
+            val settings = runCatching { data.currentSettings() }
+                .onFailure { sendError = "读设置失败：${it.message}" }
+                .getOrElse { return@launch }
+            runCatching {
+                data.sendMessage(base, settings, text).collect { event ->
+                    when (event) {
+                        is AgentEvent.MessageUpdated -> {
+                            streamingText = event.message.parts
+                                .filterIsInstance<UIMessagePart.Text>()
+                                .joinToString("\n") { it.text }
+                        }
+
+                        is AgentEvent.Retrying -> sendError = "正在重试：${event.attempt}"
+                        is AgentEvent.Finished -> {
+                            streamingText = null
+                            conversation = data.saveAssistantMessage(base, event.message)
+                        }
+                    }
+                }
+            }.onFailure {
+                // 取消不算错误；真出错时保留已经收到的内容，只是不落库
+                streamingText = null
+                if (it !is kotlinx.coroutines.CancellationException) {
+                    sendError = it.message ?: it.toString()
+                }
+            }
+        }
     }
 
     Column(modifier.padding(20.dp)) {
@@ -643,12 +747,50 @@ private fun ConversationDetailPane(data: DesktopData, modifier: Modifier = Modif
                     modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
                 )
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(listState),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     current.messageNodes.forEach { node ->
                         val message = node.messages.getOrNull(node.selectIndex) ?: return@forEach
                         MessageBubble(message)
+                    }
+                    streamingText?.let { text ->
+                        if (text.isNotEmpty()) {
+                            MessageBubble(
+                                UIMessage(
+                                    role = MessageRole.ASSISTANT,
+                                    parts = listOf(UIMessagePart.Text(text)),
+                                ),
+                                label = "正在回复…"
+                            )
+                        }
+                    }
+                }
+                sendError?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("说点什么…（Enter 发送）") },
+                        maxLines = 4,
+                        enabled = job?.isActive != true,
+                    )
+                    if (job?.isActive == true) {
+                        OutlinedButton(onClick = { job?.cancel() }) { Text("停止") }
+                    } else {
+                        Button(onClick = ::send, enabled = draft.isNotBlank()) { Text("发送") }
                     }
                 }
             }
@@ -657,7 +799,7 @@ private fun ConversationDetailPane(data: DesktopData, modifier: Modifier = Modif
 }
 
 @Composable
-private fun MessageBubble(message: UIMessage) {
+private fun MessageBubble(message: UIMessage, label: String? = null) {
     val text = message.parts
         .filterIsInstance<UIMessagePart.Text>()
         .joinToString("\n") { it.text }
@@ -676,7 +818,7 @@ private fun MessageBubble(message: UIMessage) {
         ) {
             Column(Modifier.padding(14.dp)) {
                 Text(
-                    text = if (fromUser) "你" else message.modelSnapshot?.displayName ?: "助手",
+                    text = label ?: if (fromUser) "你" else message.modelSnapshot?.displayName ?: "助手",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
