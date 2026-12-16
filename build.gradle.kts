@@ -9,6 +9,8 @@ plugins {
     alias(libs.plugins.android.test) apply false
     alias(libs.plugins.baselineprofile) apply false
     alias(libs.plugins.spotless)
+    // 桌面端用 Compose Multiplatform；版本只在这里声明一次，子模块按 id 无版本引用
+    id("org.jetbrains.compose") version libs.versions.compose.multiplatform.get() apply false
 }
 
 spotless {

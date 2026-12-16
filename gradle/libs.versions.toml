@@ -3,6 +3,8 @@ agp = "9.4.0"
 camerax = "1.6.2"
 bettertext = "v0.1.6"
 kotlin = "2.4.21"
+# Compose Multiplatform：桌面运行时。官方基线是 Jetpack Material3 1.5.0
+compose-multiplatform = "1.13.0"
 coreKtx = "1.19.1"
 ink = "1.1.0-alpha10"
 junit = "4.13.2"

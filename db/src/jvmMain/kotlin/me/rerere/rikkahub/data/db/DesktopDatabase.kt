@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import java.io.File
 
 /**
  * 桌面端的数据库入口。
@@ -22,4 +23,17 @@ object DesktopDatabase {
             .setQueryCoroutineContext(Dispatchers.IO)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .build()
+
+    /**
+     * 按宿主文件路径开库：桌面版的数据目录是用户选的，不能依赖 Room 的默认目录。
+     * 父目录不存在时先建出来，否则 sqlite 会以"unable to open database file"收场。
+     */
+    fun openAt(file: File): AppDatabase {
+        file.absoluteFile.parentFile?.mkdirs()
+        return Room.databaseBuilder<AppDatabase>(name = file.absolutePath)
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(Dispatchers.IO)
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+    }
 }

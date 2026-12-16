@@ -1,7 +1,10 @@
 package me.rerere.rikkahub.desktop
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import me.rerere.ai.ui.UIMessagePart
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -21,7 +24,7 @@ class DesktopDataTest {
         val dir = newDir()
         val data = DesktopData.open(dir)
 
-        assertEquals(emptyList<Any>(), data.conversations())
+        assertEquals(emptyList<Any>(), data.conversationList())
         println("数据目录内容: " + dir.walkTopDown().joinToString { it.path.removePrefix(dir.path) })
         assertTrue("库文件要落在数据目录里", File(dir, "rikka_hub.db").isFile)
 
@@ -40,7 +43,7 @@ class DesktopDataTest {
 
         data.database.conversationDao().insert(entity)
 
-        val conversations = data.conversations()
+        val conversations = data.conversationList()
         assertEquals(1, conversations.size)
         assertEquals("桌面第一条会话", conversations.single().title)
         assertTrue(data.summary().contains("会话数：1"))
@@ -56,7 +59,7 @@ class DesktopDataTest {
         }
 
         DesktopData.open(dir).use { reopened ->
-            assertEquals(1, reopened.conversations().size)
+            assertEquals(1, reopened.conversationList().size)
         }
     }
 
@@ -73,5 +76,27 @@ class DesktopDataTest {
         assertEquals("midnight", reopened.themeId)
         assertEquals(assistants.map { it.id }, reopened.assistants.map { it.id })
         second.close()
+    }
+
+    @Test
+    fun `reads a conversation back as model objects with its nodes`() = runBlocking {
+        val dir = newDir()
+        DesktopData.open(dir).use { data ->
+            data.seedDemoConversations()
+
+            val summaries = data.conversations.observeAll().first()
+            assertEquals(2, summaries.size)
+
+            val first = data.conversations.load(summaries.first().id)
+            assertNotNull(first)
+            assertEquals("桌面端第一次开窗", first!!.title)
+            assertEquals(4, first.messageNodes.size)
+
+            val texts = first.messageNodes.map { node ->
+                node.messages.single().parts.filterIsInstance<UIMessagePart.Text>().single().text
+            }
+            assertTrue(texts.first().contains("这个版本能读我手机上的对话吗"))
+            assertTrue(texts[1].contains("identity_hash"))
+        }
     }
 }
