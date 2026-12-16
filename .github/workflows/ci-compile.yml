@@ -67,3 +67,10 @@ jobs:
 
       - name: Shared settings layer tests
         run: ./gradlew :data-store:test --stacktrace
+
+      # 桌面壳：不开窗口，只把数据目录里的库和设置读一遍。
+      # 这是"跨平台模块能被真正装起来"的最小验收——模块都在、但没人装得起来就等于没拆。
+      - name: Desktop shell smoke
+        run: |
+          ./gradlew :desktop:test --stacktrace
+          ./gradlew :desktop:run --args="--headless --data-dir $RUNNER_TEMP/rikkahub-smoke" --stacktrace
