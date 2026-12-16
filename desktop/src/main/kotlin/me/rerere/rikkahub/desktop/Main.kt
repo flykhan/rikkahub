@@ -450,6 +450,7 @@ private fun DesktopApp(data: DesktopData) {
                     )
                 }
                 Section.Workspace -> WorkspacePane(data)
+                Section.Settings -> SettingsPane(data)
             }
         }
     }
@@ -458,6 +459,7 @@ private fun DesktopApp(data: DesktopData) {
 private enum class Section(val label: String) {
     Conversations("会话"),
     Workspace("工作区"),
+    Settings("设置"),
 }
 
 @Composable
@@ -682,6 +684,11 @@ private fun ConversationDetailPane(data: DesktopData, modifier: Modifier = Modif
         runCatching { withContext(Dispatchers.IO) { data.conversations.load(id) } }
             .onSuccess { conversation = it }
             .onFailure { error = it.message ?: it.toString() }
+    }
+
+    // 新消息进来、或者流式在长，都跟到底部——否则发完一句什么都看不见，得自己往下拖
+    LaunchedEffect(conversation?.messageNodes?.size, streamingText?.length) {
+        listState.animateScrollTo(listState.maxValue)
     }
 
     fun send() {
