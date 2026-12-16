@@ -41,6 +41,11 @@ object WorkspaceArchive {
         rootPath: String = "/",
         /** 目标环境里实际存在的顶目录；桌面工作区没有 home/opt 之类，混进去 tar 会以退出码 2 收场 */
         presentSources: Set<String>? = null,
+        /**
+         * 让 tar 跟着符号链接走（`-h`）。
+         * 桌面用它把 `workspace` 这个软链按目录打包——默认行为是只把软链本身存进归档。
+         */
+        dereferenceSymlinks: Boolean = false,
     ): String {
         val excludes = buildList {
             add("workspace/$DIR_NAME")
@@ -73,7 +78,9 @@ object WorkspaceArchive {
         return buildString {
             append("mkdir -p $root/workspace/$DIR_NAME && ")
             append("rm -f $root/workspace/$DIR_NAME/$FILE_NAME && ")
-            append("tar czf $root/workspace/$DIR_NAME/$FILE_NAME $excludeArgs -C $root $sources")
+            append("tar czf $root/workspace/$DIR_NAME/$FILE_NAME ")
+            if (dereferenceSymlinks) append("-h ")
+            append("$excludeArgs -C $root $sources")
         }
     }
 
@@ -99,10 +106,23 @@ fun WorkspaceManager.exportArchive(
     shellCompatibilityMode: Boolean = false,
     extraMounts: List<WorkspaceBindMount> = emptyList(),
     timeoutMillis: Long = EXPORT_TIMEOUT_MS,
+    /**
+     * 归档命令看到的"根"。安卓上是 PRoot 里的 `/`；
+     * 桌面工作区没有 chroot，得传宿主上的真实目录，否则 `mkdir -p /workspace` 会贴到真根上。
+     */
+    rootPath: String = "/",
+    /** 目标环境里真有的顶目录；安卓传 null（全都有），桌面只有 workspace */
+    presentSources: Set<String>? = null,
+    dereferenceSymlinks: Boolean = false,
 ): WorkspaceArchiveResult {
     val result = executeCommand(
         root = root,
-        command = WorkspaceArchive.exportCommand(mode),
+        command = WorkspaceArchive.exportCommand(
+            mode,
+            rootPath = rootPath,
+            presentSources = presentSources,
+            dereferenceSymlinks = dereferenceSymlinks,
+        ),
         timeoutMillis = timeoutMillis,
         shellCompatibilityMode = shellCompatibilityMode,
         extraMounts = extraMounts,
@@ -123,10 +143,11 @@ fun WorkspaceManager.importArchive(
     shellCompatibilityMode: Boolean = false,
     extraMounts: List<WorkspaceBindMount> = emptyList(),
     timeoutMillis: Long = EXPORT_TIMEOUT_MS,
+    rootPath: String = "/",
 ): WorkspaceArchiveResult {
     val result = executeCommand(
         root = root,
-        command = WorkspaceArchive.importCommand(),
+        command = WorkspaceArchive.importCommand(rootPath),
         timeoutMillis = timeoutMillis,
         shellCompatibilityMode = shellCompatibilityMode,
         extraMounts = extraMounts,

@@ -3,7 +3,10 @@ package me.rerere.rikkahub.desktop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.workspace.WorkspaceArchiveMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,6 +100,30 @@ class DesktopDataTest {
             }
             assertTrue(texts.first().contains("这个版本能读我手机上的对话吗"))
             assertTrue(texts[1].contains("identity_hash"))
+        }
+    }
+
+    @Test
+    fun `exports a workspace archive on the host file system`() = runBlocking {
+        val dir = newDir()
+        DesktopData.open(dir).use { data ->
+            data.workspaceDir().resolve("README.md").writeText("# 桌面工作区\n")
+
+            val full = data.exportWorkspace(WorkspaceArchiveMode.FULL)
+            assertTrue(full.stderr, full.ok)
+            assertTrue(full.bytes > 0)
+            assertNotNull(full.sha256)
+            // 产物拷到 exports/ 下给用户看，文件区里那份只是中间物
+            assertTrue(full.archivePath!!.endsWith(".tar.gz"))
+            assertTrue(full.archivePath!!.contains("exports"))
+
+            // 换一种模式再导一次：上一轮的产物必须先被删掉，否则会把旧的当本次结果
+            val private = data.exportWorkspace(WorkspaceArchiveMode.PRIVATE)
+            assertTrue(private.stderr, private.ok)
+            assertNotEquals(full.archivePath, private.archivePath)
+            assertFalse(File(dir, "exports/.stage/workspace").exists())
+            // 工作区的文件没有被"清理 staging"顺手删掉
+            assertTrue(data.workspaceDir().resolve("README.md").readText().contains("桌面工作区"))
         }
     }
 }
