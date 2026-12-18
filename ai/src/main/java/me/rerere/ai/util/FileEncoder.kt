@@ -8,8 +8,12 @@ import android.util.Base64
 import android.util.Base64OutputStream
 import androidx.core.net.toUri
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.common.http.await
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -82,10 +86,44 @@ fun UIMessagePart.Image.encodeBase64(withPrefix: Boolean = true): Result<Encoded
             EncodedImage(base64 = if (withPrefix) url else payload, mimeType = mimeType)
         }
         this.url.startsWith("http") -> {
-            // HTTP URL 无法确定 mime type，默认使用 image/png
+            // HTTP URL 无法确定 mime type，默认使用 image/png。
+            // 只有 OpenAI 兼容接口能直接吃链接；Claude、Google 的调用方要么自己处理（url source / uri），
+            // 要么先用 [fetchAsDataUrl] 下载成 data URL，不能把链接当 base64 发出去
             EncodedImage(base64 = url, mimeType = "image/png")
         }
         else -> throw IllegalArgumentException("Unsupported URL format: $url")
+    }
+}
+
+/** 远程图片内联成 data URL 的大小上限：超过就不内联，免得单个请求体过大 */
+private const val MAX_REMOTE_IMAGE_BYTES = 10L * 1024 * 1024
+
+// 下载远程图片用独立的客户端：不带任何提供商的鉴权头和拦截器，免得把 API key 发到图片所在的站点
+private val remoteImageClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+}
+
+/**
+ * 把远程图片下载成 data URL。
+ *
+ * Gemini 的 inlineData 只收 base64、不认 http 链接，而 [UIMessagePart.Image.encodeBase64] 对 http 链接
+ * 只能原样返回，直接塞进 inlineData.data 会把 URL 当 base64 发出去。
+ */
+suspend fun UIMessagePart.Image.fetchAsDataUrl(): Result<String> = runCatching {
+    remoteImageClient.newCall(Request.Builder().url(url).get().build()).await().use { response ->
+        if (!response.isSuccessful) error("HTTP ${response.code}")
+        val body = response.body ?: error("empty body")
+        val mimeType = body.contentType()
+            ?.let { "${it.type}/${it.subtype}" }
+            ?.takeIf { it.startsWith("image/") }
+            ?: error("not an image: ${body.contentType()}")
+        if (body.contentLength() > MAX_REMOTE_IMAGE_BYTES) error("image too large: ${body.contentLength()}")
+        val bytes = body.bytes()
+        if (bytes.size > MAX_REMOTE_IMAGE_BYTES) error("image too large: ${bytes.size}")
+        "data:$mimeType;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
     }
 }
 

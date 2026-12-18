@@ -743,17 +743,27 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         }
 
         is UIMessagePart.Image -> buildJsonObject {
-            encodeBase64(withPrefix = false).onSuccess { encoded ->
+            if (url.startsWith("http")) {
+                // Anthropic 原生支持远程图片（source.type = url），不用下载也不用转 base64；
+                // 走 encodeBase64 会把链接原样塞进 source.data，服务端当 base64 解码会失败
                 put("type", "image")
                 put("source", buildJsonObject {
-                    put("type", "base64")
-                    put("media_type", encoded.mimeType)
-                    put("data", encoded.base64)
+                    put("type", "url")
+                    put("url", url)
                 })
-            }.onFailure {
-                Log.w(TAG, "encode image failed: $url", it)
-                put("type", "text")
-                put("text", "")
+            } else {
+                encodeBase64(withPrefix = false).onSuccess { encoded ->
+                    put("type", "image")
+                    put("source", buildJsonObject {
+                        put("type", "base64")
+                        put("media_type", encoded.mimeType)
+                        put("data", encoded.base64)
+                    })
+                }.onFailure {
+                    Log.w(TAG, "encode image failed: $url", it)
+                    put("type", "text")
+                    put("text", "")
+                }
             }
         }
 

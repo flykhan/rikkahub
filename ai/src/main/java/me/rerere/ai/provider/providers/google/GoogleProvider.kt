@@ -60,6 +60,7 @@ import me.rerere.ai.util.KeyRoulette
 import me.rerere.ai.util.configureReferHeaders
 import me.rerere.ai.util.configureSessionHeaders
 import me.rerere.ai.util.encodeBase64
+import me.rerere.ai.util.fetchAsDataUrl
 import me.rerere.ai.util.json
 import me.rerere.ai.util.logRequestBody
 import me.rerere.ai.util.mergeCustomBody
@@ -193,7 +194,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             return@withContext interactionsAPI.generateText(providerSetting, messages, params)
         }
 
-        val requestBody = buildCompletionRequestBody(messages, params)
+        val requestBody = buildCompletionRequestBody(inlineRemoteImages(messages), params)
 
         val url = buildUrl(
             providerSetting = providerSetting,
@@ -251,7 +252,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
         messages: List<UIMessage>,
         params: TextGenerationParams,
     ): Flow<StreamChunk> = callbackFlow {
-        val requestBody = buildCompletionRequestBody(messages, params)
+        val requestBody = buildCompletionRequestBody(inlineRemoteImages(messages), params)
 
         val url = buildUrl(
             providerSetting = providerSetting,
@@ -768,6 +769,39 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 message.parts.flatMap { it.toGoogleParts() }.forEach { add(it) }
             }
         })
+    }
+
+    /**
+     * generateContent 的 inlineData 只收 base64、不认远程链接。
+     *
+     * 历史里的 http 图片先下载成 data URL；下不动的换成一条带链接的文本，别把 URL 当 base64 发出去。
+     */
+    private suspend fun inlineRemoteImages(messages: List<UIMessage>): List<UIMessage> =
+        messages.map { message ->
+            message.copy(
+                parts = message.parts.map { part ->
+                    when (part) {
+                        is UIMessagePart.Image -> part.inlineRemoteImage()
+                        is UIMessagePart.Tool -> part.copy(
+                            output = part.output.map { output ->
+                                if (output is UIMessagePart.Image) output.inlineRemoteImage() else output
+                            }
+                        )
+                        else -> part
+                    }
+                }
+            )
+        }
+
+    private suspend fun UIMessagePart.Image.inlineRemoteImage(): UIMessagePart {
+        if (!url.startsWith("http")) return this
+        return fetchAsDataUrl().fold(
+            onSuccess = { copy(url = it) },
+            onFailure = { error ->
+                Log.w(TAG, "inline remote image failed: $url", error)
+                UIMessagePart.Text("[图片下载失败，未内联：$url]")
+            }
+        )
     }
 
     private fun UIMessagePart.toGoogleParts(): List<JsonObject> = when (this) {
