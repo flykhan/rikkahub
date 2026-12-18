@@ -346,6 +346,57 @@ class BrowserSession(private val appContext: Context) {
         return false
     }
 
+    /**
+     * 人机验证页要等它自己过去再读，不然工具拿到的「正文」其实是「正在确认你是不是机器人」。
+     *
+     * 现在只认 Anubis（工作量证明，页面自己算，不用点）；页面不是验证页或已经过去返回 null，
+     * 过不去时返回原因，给工具层拼提示用。
+     */
+    suspend fun awaitBotCheck(timeoutMillis: Long = 90_000L): String? {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        var sawChallenge = false
+        var reloaded = false
+        while (System.currentTimeMillis() < deadline) {
+            val state = jsonUnquote(
+                evaluate(
+                    "(function(){try{" +
+                        "var has=!!document.getElementById('anubis_challenge')||!!document.getElementById('anubis-main')||" +
+                        "!!document.querySelector('script[src*=\"anubis/static/js/main.mjs\"]');" +
+                        "if(!has)return 'CLEAR';" +
+                        "var err=document.getElementById('anubis-script-error');" +
+                        "if(err&&getComputedStyle(err).display!=='none')return 'SCRIPT_ERROR';" +
+                        "return 'CHALLENGE'" +
+                        "}catch(e){return 'CLEAR'}})()"
+                )
+            )
+            when (state) {
+                "CLEAR" -> {
+                    // 第一次看就不是验证页：别为了等稳定白花时间
+                    if (!sawChallenge) return null
+                    // 验证页跳走之后新页面可能还没加载完，等它稳一下
+                    waitSettled(5_000L)
+                    return null
+                }
+
+                "SCRIPT_ERROR" -> {
+                    // 验证脚本没加载出来（多半是站点过载），刷新一次再等；还不行就不等了
+                    if (reloaded) return "验证脚本加载失败（站点过载），刷新后仍然不行"
+                    reloaded = true
+                    sawChallenge = true
+                    reloadPage()
+                    delay(2_000L)
+                }
+
+                else -> {
+                    // 还在算，或者正在跳转读不到结果
+                    sawChallenge = true
+                    delay(1_000L)
+                }
+            }
+        }
+        return "等了 ${timeoutMillis / 1000} 秒验证还没通过"
+    }
+
     suspend fun exists(selector: String): Boolean = jsonUnquote(
         evaluate(
             "(function(){try{return document.querySelector(${jsonQuote(selector)})?'true':'false'}catch(e){return 'false'}})()"
