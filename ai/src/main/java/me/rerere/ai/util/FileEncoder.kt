@@ -72,7 +72,14 @@ fun UIMessagePart.Image.encodeBase64(withPrefix: Boolean = true): Result<Encoded
         this.url.startsWith("data:") -> {
             // 从 data URL 提取 mime type
             val mimeType = url.substringAfter("data:").substringBefore(";")
-            EncodedImage(base64 = url, mimeType = mimeType)
+            // withPrefix=false 的调用方（Claude 的 source.data、Google 的 inlineData.data）要的是纯 base64：
+            // 带上 data: 前缀会被服务端当成非法 base64（MiniMax 报 illegal base64 data at input byte 4）
+            val payload = if (url.contains(";base64,")) {
+                url.substringAfter(";base64,")
+            } else {
+                url.substringAfter(",")
+            }
+            EncodedImage(base64 = if (withPrefix) url else payload, mimeType = mimeType)
         }
         this.url.startsWith("http") -> {
             // HTTP URL 无法确定 mime type，默认使用 image/png
